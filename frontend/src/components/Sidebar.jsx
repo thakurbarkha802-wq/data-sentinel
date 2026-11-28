@@ -50,7 +50,7 @@ export default function Sidebar({ view, setView }) {
             <div className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
               <span>DataSentinel</span>
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-brand-indigo/10 text-brand-indigo dark:text-indigo-300 font-mono font-semibold">
-                SaaS
+                v1.0
               </span>
             </div>
             <div className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">

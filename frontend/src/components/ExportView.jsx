@@ -48,24 +48,16 @@ function DownloadCard({ icon: Icon, title, description, badge, color, onClick, d
   );
 }
 
-function downloadText(content, filename) {
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+function triggerBrowserDownload(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function downloadJson(content, filename) {
-  const blob = new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function ExportView({ auditData, currentFile, currentFileName }) {
@@ -78,54 +70,55 @@ export default function ExportView({ auditData, currentFile, currentFileName }) 
   const hasData = !!auditData;
   const baseName = (currentFileName || report?.file_path || 'dataset').replace(/\.csv$/i, '');
 
-  async function fetchRemediation() {
-    if (!currentFile) return;
+  const remData = auditData?.remediation || remediation;
+
+  async function ensureRemediation() {
+    if (remData) return remData;
+    if (!currentFile) {
+      setError(
+        'Original CSV file is not attached (for example, when opening a saved report from Audit History). Please re-upload the CSV to generate Clean/Quarantine CSV exports.'
+      );
+      return null;
+    }
     setLoading(true);
     setError(null);
     try {
-      const result = await remediateFile(currentFile, auditData?.active_rules || null, false, true);
+      const activeRules =
+        auditData?.active_rules && Object.keys(auditData.active_rules).length > 0
+          ? auditData.active_rules
+          : null;
+      const result = await remediateFile(currentFile, activeRules, false, true);
       setRemediation(result);
+      return result;
     } catch (e) {
-      setError(e.message);
+      setError(e.message || 'Failed to generate remediation split.');
+      return null;
     } finally {
       setLoading(false);
     }
   }
 
-  const remData = auditData?.remediation || remediation;
-
-  function handleClean() {
-    if (remData?.clean_csv) {
-      downloadText(remData.clean_csv, `${baseName}_clean.csv`);
-    } else if (currentFile) {
-      fetchRemediation();
+  async function handleClean() {
+    const data = await ensureRemediation();
+    if (data?.clean_csv != null) {
+      triggerBrowserDownload(data.clean_csv, `${baseName}_clean.csv`, 'text/csv;charset=utf-8;');
     }
   }
 
-  function handleQuarantine() {
-    if (remData?.quarantine_csv) {
-      downloadText(remData.quarantine_csv, `${baseName}_quarantine.csv`);
-    } else if (currentFile) {
-      fetchRemediation();
+  async function handleQuarantine() {
+    const data = await ensureRemediation();
+    if (data?.quarantine_csv != null) {
+      triggerBrowserDownload(data.quarantine_csv, `${baseName}_quarantine.csv`, 'text/csv;charset=utf-8;');
     }
   }
 
   function handleJson() {
-    if (report) {
-      downloadJson(
-        {
-          report,
-          profiles: auditData?.profiles,
-          active_rules: auditData?.active_rules,
-          remediation: remData ? {
-            total_rows: remData.total_rows,
-            clean_rows_count: remData.clean_rows_count,
-            quarantined_rows_count: remData.quarantined_rows_count
-          } : null
-        },
-        `${baseName}_audit.json`
-      );
-    }
+    if (!auditData) return;
+    triggerBrowserDownload(
+      JSON.stringify(auditData, null, 2),
+      `${baseName}_audit.json`,
+      'application/json;charset=utf-8;'
+    );
   }
 
   const cliCmd = `python main.py "${baseName}.csv" --min-score 85.0`;

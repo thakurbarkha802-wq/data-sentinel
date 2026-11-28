@@ -8,6 +8,17 @@ const TYPE_CONFIG = {
   duplicate_row: { bg: 'bg-amber-500/10 border-amber-500/20 text-amber-500 dark:text-amber-400', label: 'Duplicate Row' },
 };
 
+function formatObservedValue(val) {
+  if (val == null) return null;
+  if (typeof val === 'object') {
+    if (Array.isArray(val)) return val.map(v => String(v)).join(', ');
+    return Object.entries(val)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(', ');
+  }
+  return String(val);
+}
+
 export default function FindingsView({ auditData }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setType] = useState('all');
@@ -179,9 +190,12 @@ export default function FindingsView({ auditData }) {
                       {iss.message}
                     </td>
                     <td className="px-4 py-3 font-mono text-slate-400 text-xs max-w-xs truncate">
-                      {(iss.value ?? iss.invalid_value) != null ? (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/10">
-                          {String(iss.value ?? iss.invalid_value)}
+                      {formatObservedValue(iss.value ?? iss.invalid_value) != null ? (
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/10"
+                          title={formatObservedValue(iss.value ?? iss.invalid_value)}
+                        >
+                          {formatObservedValue(iss.value ?? iss.invalid_value)}
                         </span>
                       ) : '—'}
                     </td>
