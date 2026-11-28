@@ -3,9 +3,19 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable
 
-from api.database import configure_database, engine, init_db
+from api.database import (
+    Base,
+    configure_database,
+    engine,
+    init_db,
+    normalize_database_url,
+    resolve_database_url,
+)
 from api.main import app
 
 
@@ -162,6 +172,29 @@ class TestAuthAndHistory(unittest.TestCase):
             headers={"Authorization": f"Bearer {token_a}"},
         )
         self.assertEqual(len(hist_a_after.json()), 0)
+
+    def test_04_postgres_url_normalization_and_ddl_compilation(self):
+        """DATABASE_URL normalizes postgres:// -> postgresql:// and ORM DDL compiles for PostgreSQL."""
+        neon_legacy_url = "postgres://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require"
+        self.assertEqual(
+            normalize_database_url(neon_legacy_url),
+            "postgresql://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require",
+        )
+
+        with patch.dict(os.environ, {"DATABASE_URL": neon_legacy_url}, clear=False):
+            self.assertEqual(
+                resolve_database_url(),
+                "postgresql://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require",
+            )
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_database_url(), "sqlite:///./datasentinel.db")
+
+        # Verify SQLAlchemy DDL compiles cleanly for PostgreSQL (SERIAL + TIMESTAMP + FK)
+        pg_dialect = postgresql.dialect()
+        for table in Base.metadata.sorted_tables:
+            ddl = str(CreateTable(table).compile(dialect=pg_dialect))
+            self.assertIn("SERIAL", ddl.upper())
 
 
 if __name__ == "__main__":

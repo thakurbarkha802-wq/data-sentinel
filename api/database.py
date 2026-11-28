@@ -1,4 +1,4 @@
-"""SQLAlchemy SQLite database configuration and session management."""
+"""SQLAlchemy database configuration and session management (PostgreSQL & SQLite)."""
 
 import os
 from typing import Generator, Optional
@@ -14,15 +14,39 @@ engine = None
 SessionLocal = None
 
 
+def normalize_database_url(db_url: str) -> str:
+    """Normalizes legacy 'postgres://' URLs to SQLAlchemy-compatible 'postgresql://'."""
+    cleaned = db_url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql://" + cleaned[len("postgres://"):]
+    return cleaned
+
+
+def resolve_database_url(db_url: Optional[str] = None) -> str:
+    """Resolves database URL from explicit argument, DATABASE_URL, DATASENTINEL_DB_URL, or SQLite fallback."""
+    raw_url = (
+        db_url
+        or os.getenv("DATABASE_URL")
+        or os.getenv("DATASENTINEL_DB_URL")
+        or DEFAULT_DB_URL
+    )
+    return normalize_database_url(raw_url)
+
+
 def _create_engine(db_url: str):
-    connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
-    return create_engine(db_url, connect_args=connect_args)
+    if db_url.startswith("sqlite"):
+        return create_engine(db_url, connect_args={"check_same_thread": False})
+    return create_engine(
+        db_url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
 
 
 def configure_database(db_url: Optional[str] = None) -> None:
     """Configures (or reconfigures) the SQLAlchemy engine and session factory."""
     global engine, SessionLocal
-    resolved_url = db_url or os.environ.get("DATASENTINEL_DB_URL", DEFAULT_DB_URL)
+    resolved_url = resolve_database_url(db_url)
     if engine is not None:
         engine.dispose()
     engine = _create_engine(resolved_url)
