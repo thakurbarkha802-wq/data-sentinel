@@ -154,11 +154,11 @@ export default function Sidebar({ view, setView, mobileOpen = false, onCloseMobi
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-slate-950/75"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative w-64 max-w-[80vw] h-full flex flex-col border-r border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl shadow-2xl z-10">
+          <aside className="relative w-64 max-w-[80vw] h-full flex flex-col border-r border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900 shadow-2xl z-10">
             {sidebarBody(true)}
           </aside>
         </div>

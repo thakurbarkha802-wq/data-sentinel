@@ -17,7 +17,7 @@ import {
   clearStoredToken,
 } from './services/api';
 
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 export default function App() {
   const [view, setView] = useState('overview');
@@ -69,13 +69,17 @@ export default function App() {
   }, []);
 
   const handleUpload = useCallback(async (file) => {
-    if (file.size > MAX_UPLOAD_BYTES) return;
+    const isCsv = file?.name?.toLowerCase().endsWith('.csv');
+    if (!file || !isCsv || file.size > MAX_UPLOAD_BYTES) {
+      setError('Please upload a valid .csv file (max 15 MB).');
+      return;
+    }
     setLoading(true);
     setError(null);
-    setCurrentFile(file);
-    setCFN(file.name);
     try {
       const data = await auditFile(file, null, true);
+      setCurrentFile(file);
+      setCFN(file.name);
       setAuditData({
         report: data.report,
         profiles: data.profiles,
@@ -224,6 +228,7 @@ export default function App() {
           onOpenAuth={() => setAuthModal(true)}
           onLogout={handleLogout}
           onToggleMobileNav={() => setMobileNav(prev => !prev)}
+          onUploadError={setError}
         />
 
         {/* Dynamic Error Notification */}

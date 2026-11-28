@@ -252,10 +252,10 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
                   <FileSpreadsheet size={13} className="text-brand-cyan" />
                   <span className="truncate max-w-[140px] font-medium">{report?.file_path || 'dataset.csv'}</span>
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="text-xs text-slate-500 dark:text-slate-300">
                   <strong className="text-slate-800 dark:text-white font-mono">{report?.total_rows?.toLocaleString()}</strong> rows analyzed across <strong className="text-slate-800 dark:text-white font-mono">{report?.total_columns}</strong> columns.
                 </div>
-                <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                <div className="text-[11px] text-slate-500 dark:text-slate-300">
                   Weighted: 35% Completeness • 35% Validity • 30% Uniqueness
                 </div>
               </div>
@@ -298,12 +298,12 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
                 </span>
               </div>
               <h3 className="font-bold text-sm text-slate-800 dark:text-white">Completeness</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Missing & null detection</p>
+              <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">Missing & null detection</p>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Missing cells</span>
+                <span className="text-slate-500 dark:text-slate-300">Missing cells</span>
                 <span className={`font-mono font-bold ${missingCount > 0 ? 'text-brand-rose' : 'text-emerald-500'}`}>
                   {missingCount}
                 </span>
@@ -330,12 +330,12 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
                 </span>
               </div>
               <h3 className="font-bold text-sm text-slate-800 dark:text-white">Validity</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Rule & schema bounds</p>
+              <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">Rule & schema bounds</p>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">{scores.validity != null ? 'Invalid values' : 'Active rules'}</span>
+                <span className="text-slate-500 dark:text-slate-300">{scores.validity != null ? 'Invalid values' : 'Active rules'}</span>
                 <span className={`font-mono font-bold ${invalidCount > 0 ? 'text-brand-rose' : 'text-slate-600 dark:text-slate-300'}`}>
                   {scores.validity != null ? invalidCount : '0 (unconstrained)'}
                 </span>
@@ -366,12 +366,12 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
                 </span>
               </div>
               <h3 className="font-bold text-sm text-slate-800 dark:text-white">Uniqueness</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Exact record deduplication</p>
+              <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">Exact record deduplication</p>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-400">Duplicate rows</span>
+                <span className="text-slate-500 dark:text-slate-300">Duplicate rows</span>
                 <span className={`font-mono font-bold ${duplicateCount > 0 ? 'text-brand-amber' : 'text-emerald-500'}`}>
                   {duplicateCount}
                 </span>
@@ -400,7 +400,7 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
                 Pipeline Ingestion Health & Quarantine Split
               </h3>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">
               Automated deterministic partition separating production-ready records from quarantined defects.
             </p>
           </div>
@@ -433,7 +433,7 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
         {/* Inline KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5 pt-4 border-t border-slate-100 dark:border-white/5">
           <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.02]">
-            <div className="text-[11px] font-semibold text-slate-400 uppercase">Total Records</div>
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 uppercase">Total Records</div>
             <div className="font-mono font-bold text-base text-slate-800 dark:text-white mt-0.5">
               {rawTotalRows.toLocaleString()}
             </div>
@@ -468,7 +468,7 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="font-bold text-sm text-slate-800 dark:text-white">Column Completeness & Health</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Field fill rates across profiled attributes</p>
+              <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">Field fill rates across profiled attributes</p>
             </div>
             <button
               onClick={() => setView && setView('columns')}
@@ -520,7 +520,7 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="font-bold text-sm text-slate-800 dark:text-white">Recent Quality Findings</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Top flagged integrity defects</p>
+                <p className="text-xs text-slate-500 dark:text-slate-300 mt-0.5">Top flagged integrity defects</p>
               </div>
               <button
                 onClick={() => setView && setView('findings')}

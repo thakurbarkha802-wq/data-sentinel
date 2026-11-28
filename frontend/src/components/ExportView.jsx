@@ -35,7 +35,7 @@ function DownloadCard({ icon: Icon, title, description, badge, color, onClick, d
         <h3 className="font-bold text-base text-slate-800 dark:text-white mb-1 group-hover:text-brand-cyan transition-colors">
           {title}
         </h3>
-        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+        <p className="text-xs text-slate-500 dark:text-slate-300 leading-relaxed">
           {description}
         </p>
       </div>

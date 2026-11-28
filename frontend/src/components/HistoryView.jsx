@@ -110,7 +110,7 @@ export default function HistoryView({ user, onOpenAuth, onLoadSavedAudit }) {
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">
               Sign In for Audit History
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 leading-relaxed">
               Create a free account or sign in to automatically persist every uploaded CSV audit and revisit past quality reports anytime.
             </p>
           </div>

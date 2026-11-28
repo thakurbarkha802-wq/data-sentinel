@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Upload, Zap, Database, Moon, Sun, FileSpreadsheet, LogIn, LogOut, Menu } from 'lucide-react';
 
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB client-side guard
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB client-side guard
 
 function getInitials(name) {
   if (!name) return 'U';
@@ -24,14 +24,18 @@ export default function Header({
   onOpenAuth,
   onLogout,
   onToggleMobileNav,
+  onUploadError,
 }) {
   const fileRef = useRef(null);
 
   function handleFileChange(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > MAX_UPLOAD_BYTES) {
-      alert(`File exceeds 100 MB limit (${(file.size / 1024 / 1024).toFixed(1)} MB). Please upload a smaller file.`);
+    const isCsv = file.name.toLowerCase().endsWith('.csv');
+    if (!isCsv || file.size > MAX_UPLOAD_BYTES) {
+      if (onUploadError) {
+        onUploadError('Please upload a valid .csv file (max 15 MB).');
+      }
       e.target.value = '';
       return;
     }
@@ -40,7 +44,7 @@ export default function Header({
   }
 
   return (
-    <header className="h-16 flex items-center justify-between px-4 md:px-8 border-b border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl flex-shrink-0 z-10 transition-colors gap-2">
+    <header className="h-16 flex items-center justify-between px-4 md:px-8 border-b border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900/95 md:bg-white/70 md:dark:bg-slate-900/40 backdrop-blur-none md:backdrop-blur-xl flex-shrink-0 z-10 transition-colors gap-2">
       {/* Mobile Menu Toggle + Dataset Pill */}
       <div className="flex items-center gap-2.5 min-w-0">
         <button
@@ -88,15 +92,15 @@ export default function Header({
           onClick={() => fileRef.current?.click()}
           disabled={loading}
           className="glass-btn px-3 sm:px-3.5 disabled:opacity-40"
-          title="Upload local CSV file (up to 100 MB)"
+          title="Upload local CSV file (max 15 MB)"
         >
-          <Upload size={14} className="text-slate-500 dark:text-slate-400" />
+          <Upload size={14} className="text-slate-500 dark:text-slate-300" />
           <span className="hidden sm:inline">Upload CSV</span>
         </button>
         <input
           ref={fileRef}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,text/csv,text/plain"
           onChange={handleFileChange}
           className="hidden"
         />

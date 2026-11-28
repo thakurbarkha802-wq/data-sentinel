@@ -91,7 +91,7 @@ export default function AnomaliesView({ auditData, currentFile, currentFileName 
             <BrainCircuit size={22} className="text-brand-violet" />
             <span>ML Anomaly Detection</span>
           </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 mt-1">
             Multivariate outlier scoring powered by scikit-learn <span className="font-mono text-brand-cyan">IsolationForest</span> across numeric attributes.
           </p>
         </div>

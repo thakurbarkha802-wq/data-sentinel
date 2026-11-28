@@ -116,7 +116,7 @@ export default function RuleStudioView({ auditData, currentFile, onAuditComplete
         <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-0.5">
           Rule Studio
         </h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-300 mt-1">
           Define custom integrity bounds or leverage auto-inferred recommendations to evaluate dataset validity.
         </p>
       </div>

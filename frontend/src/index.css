@@ -71,11 +71,11 @@
     filter: blur(140px);
   }
 
-  /* Flagship Glass Card */
+  /* Flagship Glass Card (crisp solid surface on mobile, frosted glass on md+) */
   .glass-card {
     @apply transition-all duration-300 rounded-2xl;
-    @apply bg-white/95 border border-slate-200/90 shadow-[0_4px_24px_rgba(0,0,0,0.04)] text-slate-800;
-    @apply dark:bg-slate-900/55 dark:backdrop-blur-2xl dark:border-white/10 dark:shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] dark:text-white;
+    @apply bg-white md:bg-white/95 border border-slate-200/90 shadow-[0_4px_24px_rgba(0,0,0,0.04)] text-slate-800;
+    @apply dark:bg-slate-900/95 md:dark:bg-slate-900/55 backdrop-blur-none md:backdrop-blur-xl md:dark:backdrop-blur-2xl dark:border-white/10 dark:shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] dark:text-white;
   }
 
   .glass-card-hover {
@@ -107,7 +107,7 @@
 
   /* Badges */
   .score-label {
-    @apply text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400;
+    @apply text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-300;
   }
 
   .dim-badge {
