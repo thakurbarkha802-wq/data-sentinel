@@ -1,5 +1,9 @@
 # DataSentinel
 
+**Live Demo:** [Launch DataSentinel](https://datasentinel-app.vercel.app)
+
+> *Note: The backend is hosted on Render's free tier and may take 30–50s to cold-start after 15 minutes of inactivity.*
+
 **Enterprise-grade Data Quality Auditing, Automated Remediation & ML Anomaly Detection Platform.**
 
 DataSentinel combines a **zero-dependency Python standard-library core engine** with a **FastAPI REST backend**, **SQLite-backed JWT authentication**, **unsupervised ML anomaly detection**, and a **React + Vite + Tailwind CSS dashboard**.
@@ -21,7 +25,7 @@ DataSentinel combines a **zero-dependency Python standard-library core engine** 
   - `bcrypt` password hashing and `PyJWT` (`HS256`, 24h expiry) access tokens.
   - Authenticated `/api/v1/audit` requests automatically persist full reports and column profiles in SQLite (`users` & `audit_history` tables), while anonymous API requests remain supported without auth.
 - **Production Scale & Security Hardening**
-  - **100 MB Chunked Upload Guard**: Streams uploads in `1 MB` chunks and aborts immediately with `HTTP 413` if exceeded.
+  - **15 MB Chunked Upload Guard & `.csv` Validation**: Validates `.csv` extension on both client and server (`HTTP 400`) and streams uploads in `1 MB` chunks, aborting immediately with `HTTP 413` if exceeded.
   - **Per-IP Sliding-Window Rate Limiter**: Thread-safe stdlib limiter protecting compute-heavy POST endpoints (`HTTP 429` + `Retry-After`).
   - **Security Response Headers**: Attaches `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
 
@@ -31,7 +35,7 @@ DataSentinel combines a **zero-dependency Python standard-library core engine** 
 
 ```mermaid
 flowchart LR
-    UI["React + Vite + Tailwind UI\n(Port 5173)"] -->|/api/v1/*| API["FastAPI REST Layer\nAuth • Rate Limiter • 100MB Guard"]
+    UI["React + Vite + Tailwind UI\n(Port 5173)"] -->|/api/v1/*| API["FastAPI REST Layer\nAuth • Rate Limiter • 15MB Guard"]
     API --> CORE["Zero-Dependency core/\nAnalyzer • Profiler • Remediator"]
     API --> ML["ML Anomaly Detector\nIsolationForest + StandardScaler"]
     API --> DB[("SQLite Database\nusers & audit_history")]
@@ -82,9 +86,25 @@ python main.py sample.csv --min-score 85.0
 
 ---
 
+## Production Safeguards & Testing
+
+- **Dual Client/Server Upload Validation**: Both the React frontend and FastAPI backend strictly enforce `.csv`-only uploads (`HTTP 400` on unsupported extensions) and a **15 MB** file size cap.
+- **1 MB Chunked Streaming (`HTTP 413 Payload Too Large`)**: Uploaded files are read in `1 MB` chunks rather than buffered all at once, aborting oversized payloads immediately to prevent OOM crashes on a 512 MB RAM tier.
+- **Automated Test Suite**: **150 / 150** unit, API, auth/history, ML anomaly, and scale/security tests passing (`python -m unittest discover -v`).
+
+---
+
+## Scaling Beyond 15 MB (Design Trade-offs)
+
+- **Out-of-Core Execution**: Replace in-memory Python list/NumPy buffering with streaming SQL/columnar engines (**DuckDB** or **Polars** lazy frames) to compute completeness, uniqueness, and rule checks in bounded memory.
+- **Direct-to-Object-Storage + Async Workers**: Upload large CSVs directly from the browser to **S3 / Cloudflare R2** via pre-signed URLs and process audits asynchronously in background workers (Celery / ARQ / Cloud Tasks) instead of blocking HTTP request threads.
+- **Stratified Sampling for ML Anomaly Detection**: Fit `IsolationForest` on a bounded stratified or reservoir sample (e.g., 50k–100k rows) and score the full dataset in streaming batches so training memory and latency stay predictable.
+
+---
+
 ## Verification
 
-- **Automated Test Suite**: **149 / 149** unit & integration tests passing:
+- **Automated Test Suite**: **150 / 150** unit & integration tests passing:
   ```powershell
   python -m unittest discover -v
   ```
