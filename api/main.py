@@ -2,28 +2,40 @@
 """
 
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 import io
 import json
+import math
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from api.auth import (
+    OTP_EXPIRY_MINUTES,
+    OTP_MAX_ATTEMPTS,
+    OTP_RESEND_COOLDOWN_SECONDS,
     create_access_token,
+    ensure_utc,
+    generate_otp_code,
     get_current_user,
     get_optional_current_user,
+    hash_otp,
     hash_password,
+    is_email_verification_enabled,
     normalize_and_validate_email,
+    send_otp_email,
+    verify_otp_hash,
     verify_password,
 )
 from api.database import get_db, init_db
 from api.ml_anomaly import detect_anomalies_from_csv_bytes
-from api.models_db import AuditHistory, User
+from api.models_db import AuditHistory, EmailVerification, User
 from api.rate_limit import enforce_rate_limit
 from api.schemas import (
     AnomalyResponse,
@@ -35,11 +47,14 @@ from api.schemas import (
     DemoResponse,
     HealthResponse,
     ProfileResponse,
+    RegisterPendingResponse,
     RemediationSummaryResponse,
+    ResendOtpRequest,
     RuleSpec,
     UserLoginRequest,
     UserRegisterRequest,
     UserResponse,
+    VerifyOtpRequest,
 )
 from core.analyzer import DataSentinel
 from core.dashboard_helpers import (
@@ -222,27 +237,173 @@ def _parse_rules_json(rules_json: Optional[str]) -> Dict[str, ColumnRule]:
     return rules_map
 
 
-@app.post("/api/v1/auth/register", response_model=AuthResponse)
+async def _issue_and_send_otp(
+    db: Session,
+    user: User,
+    enforce_cooldown: bool = False,
+) -> None:
+    """Generates a hashed 6-digit OTP, enforces resend cooldown, sends email, and persists."""
+    now = datetime.now(timezone.utc)
+    if enforce_cooldown:
+        latest = (
+            db.query(EmailVerification)
+            .filter(EmailVerification.user_id == user.id)
+            .order_by(EmailVerification.created_at.desc(), EmailVerification.id.desc())
+            .first()
+        )
+        if latest is not None:
+            elapsed = (now - ensure_utc(latest.created_at)).total_seconds()
+            if elapsed < OTP_RESEND_COOLDOWN_SECONDS:
+                retry_after = max(1, int(math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsed)))
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Please wait {retry_after}s before requesting a new verification code.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+    otp_code = generate_otp_code()
+    await send_otp_email(user.email, otp_code, user.full_name)
+
+    db.query(EmailVerification).filter(EmailVerification.user_id == user.id).delete()
+    record = EmailVerification(
+        user_id=user.id,
+        email=user.email,
+        otp_hash=hash_otp(user.email, otp_code),
+        expires_at=now + timedelta(minutes=OTP_EXPIRY_MINUTES),
+        attempts=0,
+        created_at=now,
+    )
+    db.add(record)
+    db.commit()
+
+
+@app.post("/api/v1/auth/register", response_model=Union[AuthResponse, RegisterPendingResponse])
 async def register_user(
     payload: UserRegisterRequest,
     db: Session = Depends(get_db),
-) -> AuthResponse:
-    """Registers a new user account and returns a JWT access token."""
+):
+    """Registers a new user account, returning a JWT or initiating 6-digit email OTP verification."""
     normalized_email = normalize_and_validate_email(payload.email)
+    verification_required = is_email_verification_enabled()
 
     existing = db.query(User).filter(User.email == normalized_email).first()
     if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="An account with this email already exists.",
+        if not verification_required or existing.is_verified:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="An account with this email already exists.",
+            )
+        existing.full_name = payload.full_name.strip()
+        existing.hashed_password = hash_password(payload.password)
+        db.commit()
+        db.refresh(existing)
+        await _issue_and_send_otp(db, existing, enforce_cooldown=True)
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=RegisterPendingResponse(
+                requires_verification=True,
+                email=existing.email,
+                message="A 6-digit verification code has been sent to your email.",
+            ).model_dump(),
         )
 
     user = User(
         full_name=payload.full_name.strip(),
         email=normalized_email,
         hashed_password=hash_password(payload.password),
+        is_verified=not verification_required,
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    if verification_required:
+        await _issue_and_send_otp(db, user, enforce_cooldown=False)
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=RegisterPendingResponse(
+                requires_verification=True,
+                email=user.email,
+                message="A 6-digit verification code has been sent to your email.",
+            ).model_dump(),
+        )
+
+    token = create_access_token(user_id=user.id, email=user.email)
+    return AuthResponse(
+        access_token=token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user),
+    )
+
+
+@app.post("/api/v1/auth/verify-otp", response_model=AuthResponse)
+async def verify_email_otp(
+    payload: VerifyOtpRequest,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Verifies a 6-digit email OTP, activates the user, and returns a JWT access token."""
+    normalized_email = normalize_and_validate_email(payload.email)
+    otp_clean = payload.otp.strip()
+    if len(otp_clean) != 6 or not otp_clean.isdigit():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code must be a 6-digit number.",
+        )
+
+    user = db.query(User).filter(User.email == normalized_email).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this email address.",
+        )
+
+    if user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Account is already verified. Please sign in.",
+        )
+
+    record = (
+        db.query(EmailVerification)
+        .filter(EmailVerification.user_id == user.id)
+        .order_by(EmailVerification.created_at.desc(), EmailVerification.id.desc())
+        .first()
+    )
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active verification code found. Please request a new code.",
+        )
+
+    now = datetime.now(timezone.utc)
+    if ensure_utc(record.expires_at) < now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code has expired. Please request a new code.",
+        )
+
+    if record.attempts >= OTP_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed attempts. Please request a new verification code.",
+        )
+
+    if not verify_otp_hash(normalized_email, otp_clean, record.otp_hash):
+        record.attempts += 1
+        db.commit()
+        if record.attempts >= OTP_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed attempts. Please request a new verification code.",
+            )
+        remaining = OTP_MAX_ATTEMPTS - record.attempts
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid verification code. {remaining} attempt(s) remaining.",
+        )
+
+    user.is_verified = True
+    db.query(EmailVerification).filter(EmailVerification.user_id == user.id).delete()
     db.commit()
     db.refresh(user)
 
@@ -254,11 +415,38 @@ async def register_user(
     )
 
 
+@app.post("/api/v1/auth/resend-otp")
+async def resend_email_otp(
+    payload: ResendOtpRequest,
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Issues a fresh 6-digit OTP email while enforcing resend cooldown."""
+    normalized_email = normalize_and_validate_email(payload.email)
+    user = db.query(User).filter(User.email == normalized_email).first()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for this email address.",
+        )
+    if user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Account is already verified. Please sign in.",
+        )
+
+    await _issue_and_send_otp(db, user, enforce_cooldown=True)
+    return {
+        "message": "A new 6-digit verification code has been sent.",
+        "email": user.email,
+        "cooldown_seconds": OTP_RESEND_COOLDOWN_SECONDS,
+    }
+
+
 @app.post("/api/v1/auth/login", response_model=AuthResponse)
 async def login_user(
     payload: UserLoginRequest,
     db: Session = Depends(get_db),
-) -> AuthResponse:
+):
     """Authenticates an existing user and returns a JWT access token."""
     normalized_email = normalize_and_validate_email(payload.email)
     user = db.query(User).filter(User.email == normalized_email).first()
@@ -266,6 +454,16 @@ async def login_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
+        )
+
+    if is_email_verification_enabled() and not user.is_verified:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                "detail": "Email not verified. Please enter the 6-digit verification code sent to your email.",
+                "requires_verification": True,
+                "email": user.email,
+            },
         )
 
     token = create_access_token(user_id=user.id, email=user.email)

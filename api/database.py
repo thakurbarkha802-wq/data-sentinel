@@ -3,7 +3,7 @@
 import os
 from typing import Generator, Optional
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 DEFAULT_DB_URL = "sqlite:///./datasentinel.db"
@@ -58,12 +58,26 @@ def configure_database(db_url: Optional[str] = None) -> None:
 
 
 def init_db() -> None:
-    """Creates all database tables if they do not exist."""
+    """Creates all database tables if they do not exist and applies safe column migrations."""
     if engine is None:
         configure_database()
     # Import models so they are registered with Base.metadata
     from api import models_db  # noqa: F401
     Base.metadata.create_all(bind=engine)
+
+    # Safely add users.is_verified on pre-existing SQLite/PostgreSQL databases
+    inspector = inspect(engine)
+    if inspector.has_table("users"):
+        existing_cols = {col["name"] for col in inspector.get_columns("users")}
+        if "is_verified" not in existing_cols:
+            is_sqlite = engine.dialect.name == "sqlite"
+            ddl = (
+                "ALTER TABLE users ADD COLUMN is_verified BOOLEAN NOT NULL DEFAULT 1"
+                if is_sqlite
+                else "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
 
 
 def get_db() -> Generator[Session, None, None]:

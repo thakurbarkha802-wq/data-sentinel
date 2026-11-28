@@ -38,11 +38,17 @@ function getAuthHeaders(extra = {}) {
 async function handleResponse(res) {
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
+    let payload = null;
     try {
-      const json = await res.json();
-      detail = json.detail || detail;
+      payload = await res.json();
+      detail = payload.detail || detail;
     } catch (_) {}
-    throw new Error(detail);
+    const err = new Error(detail);
+    if (payload && typeof payload === 'object') {
+      err.requiresVerification = Boolean(payload.requires_verification);
+      err.email = payload.email || null;
+    }
+    throw err;
   }
   return res.json();
 }
@@ -125,6 +131,24 @@ export function loginUser(email, password) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
+  }).then(handleResponse);
+}
+
+/** POST /api/v1/auth/verify-otp */
+export function verifyOtp(email, otp) {
+  return fetch(`${API_BASE}/api/v1/auth/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp }),
+  }).then(handleResponse);
+}
+
+/** POST /api/v1/auth/resend-otp */
+export function resendOtp(email) {
+  return fetch(`${API_BASE}/api/v1/auth/resend-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
   }).then(handleResponse);
 }
 

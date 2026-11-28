@@ -1,15 +1,18 @@
 """Tests for JWT authentication, SQLite persistence, and per-user audit history."""
 
+from datetime import datetime, timedelta, timezone
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
+from api.auth import generate_otp_code, hash_otp, verify_otp_hash
 from api.database import (
     Base,
+    SessionLocal,
     configure_database,
     engine,
     init_db,
@@ -17,6 +20,7 @@ from api.database import (
     resolve_database_url,
 )
 from api.main import app
+from api.models_db import EmailVerification
 
 
 class TestAuthAndHistory(unittest.TestCase):
@@ -238,6 +242,120 @@ class TestAuthAndHistory(unittest.TestCase):
         )
         self.assertEqual(login_ok.status_code, 200)
         self.assertEqual(login_ok.json()["user"]["email"], "jane.doe+dev@example.co.uk")
+
+    def test_06_otp_hashing_and_verification_flow(self):
+        """6-digit OTP verification flow blocks unverified login, enforces lockout/expiry/cooldown, and activates user."""
+        code = generate_otp_code()
+        self.assertEqual(len(code), 6)
+        self.assertTrue(code.isdigit())
+        digest = hash_otp("otpuser@example.com", code)
+        self.assertTrue(verify_otp_hash("OTPUSER@example.com", code, digest))
+        self.assertFalse(verify_otp_hash("otpuser@example.com", "000000" if code != "000000" else "111111", digest))
+
+        sent_otps = []
+
+        async def fake_send_otp(to_email: str, otp_code: str, full_name: str = ""):
+            sent_otps.append((to_email, otp_code, full_name))
+
+        with patch.dict(os.environ, {"RESEND_API_KEY": "re_test_key"}, clear=False), \
+             patch("api.main.send_otp_email", side_effect=AsyncMock(side_effect=fake_send_otp)):
+            # 1. Register returns 202 with requires_verification=True
+            reg_resp = self._register("OTP User", "otpuser@example.com", "strongpass1")
+            self.assertEqual(reg_resp.status_code, 202)
+            reg_data = reg_resp.json()
+            self.assertTrue(reg_data["requires_verification"])
+            self.assertNotIn("access_token", reg_data)
+            self.assertEqual(len(sent_otps), 1)
+            issued_otp = sent_otps[-1][1]
+
+            # 2. Unverified login is blocked with 403
+            login_blocked = self.client.post(
+                "/api/v1/auth/login",
+                json={"email": "otpuser@example.com", "password": "strongpass1"},
+            )
+            self.assertEqual(login_blocked.status_code, 403)
+            self.assertTrue(login_blocked.json()["requires_verification"])
+
+            # 3. Immediate resend hits 429 cooldown
+            resend_early = self.client.post(
+                "/api/v1/auth/resend-otp",
+                json={"email": "otpuser@example.com"},
+            )
+            self.assertEqual(resend_early.status_code, 429)
+            self.assertIsNotNone(resend_early.headers.get("retry-after"))
+
+            # 4. Wrong OTP increments attempts and locks out on 5th failure (429)
+            wrong_code = "000000" if issued_otp != "000000" else "999999"
+            for attempt in range(4):
+                bad_otp_resp = self.client.post(
+                    "/api/v1/auth/verify-otp",
+                    json={"email": "otpuser@example.com", "otp": wrong_code},
+                )
+                self.assertEqual(bad_otp_resp.status_code, 400)
+            locked_resp = self.client.post(
+                "/api/v1/auth/verify-otp",
+                json={"email": "otpuser@example.com", "otp": wrong_code},
+            )
+            self.assertEqual(locked_resp.status_code, 429)
+
+            # 5. Simulate cooldown elapsed and resend fresh OTP
+            from api import database as db_mod
+            db = db_mod.SessionLocal()
+            try:
+                rec = db.query(EmailVerification).filter(EmailVerification.email == "otpuser@example.com").first()
+                rec.created_at = datetime.now(timezone.utc) - timedelta(seconds=120)
+                db.commit()
+            finally:
+                db.close()
+
+            resend_ok = self.client.post(
+                "/api/v1/auth/resend-otp",
+                json={"email": "otpuser@example.com"},
+            )
+            self.assertEqual(resend_ok.status_code, 200)
+            self.assertEqual(len(sent_otps), 2)
+            fresh_otp = sent_otps[-1][1]
+
+            # 6. Simulate expired OTP -> 400
+            db = db_mod.SessionLocal()
+            try:
+                rec = db.query(EmailVerification).filter(EmailVerification.email == "otpuser@example.com").first()
+                rec.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+                db.commit()
+            finally:
+                db.close()
+
+            expired_resp = self.client.post(
+                "/api/v1/auth/verify-otp",
+                json={"email": "otpuser@example.com", "otp": fresh_otp},
+            )
+            self.assertEqual(expired_resp.status_code, 400)
+            self.assertIn("expired", expired_resp.json()["detail"].lower())
+
+            # Restore expiry and verify with valid OTP -> 200 + JWT
+            db = db_mod.SessionLocal()
+            try:
+                rec = db.query(EmailVerification).filter(EmailVerification.email == "otpuser@example.com").first()
+                rec.expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+                db.commit()
+            finally:
+                db.close()
+
+            verify_ok = self.client.post(
+                "/api/v1/auth/verify-otp",
+                json={"email": "otpuser@example.com", "otp": fresh_otp},
+            )
+            self.assertEqual(verify_ok.status_code, 200)
+            verify_data = verify_ok.json()
+            self.assertIn("access_token", verify_data)
+            self.assertTrue(verify_data["user"]["is_verified"])
+
+            # 7. Subsequent login succeeds (200)
+            login_ok = self.client.post(
+                "/api/v1/auth/login",
+                json={"email": "otpuser@example.com", "password": "strongpass1"},
+            )
+            self.assertEqual(login_ok.status_code, 200)
 
 
 if __name__ == "__main__":

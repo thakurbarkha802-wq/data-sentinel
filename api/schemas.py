@@ -102,6 +102,7 @@ class UserResponse(BaseModel):
     id: int
     full_name: str
     email: str
+    is_verified: bool = False
     created_at: datetime
 
 
@@ -110,6 +111,25 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+    requires_verification: bool = False
+
+
+class RegisterPendingResponse(BaseModel):
+    """Response returned when registration requires 6-digit email OTP verification."""
+    requires_verification: bool = True
+    email: str
+    message: str
+
+
+class VerifyOtpRequest(BaseModel):
+    """Email + 6-digit OTP verification payload."""
+    email: str = Field(..., min_length=3, max_length=255)
+    otp: str = Field(..., min_length=6, max_length=6)
+
+
+class ResendOtpRequest(BaseModel):
+    """Resend OTP verification payload."""
+    email: str = Field(..., min_length=3, max_length=255)
 
 
 class AuditHistorySummaryResponse(BaseModel):
