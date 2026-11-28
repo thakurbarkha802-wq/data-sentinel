@@ -1,11 +1,17 @@
 """Unit tests for DataSentinel Safe CSV Loader
 """
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
 
-from core.loader import DataSentinelError, load_csv
+from core.loader import (
+    SAFE_CSV_FIELD_SIZE_LIMIT,
+    DataSentinelError,
+    load_csv,
+    load_csv_from_stream,
+)
 
 
 class TestCSVLoader(unittest.TestCase):
@@ -177,6 +183,22 @@ class TestCSVLoader(unittest.TestCase):
             self.assertEqual(result.rows[2][1], ["Bob"])
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    def test_csv_error_oversized_field_raises_datasentinel_error(self):
+        """Fields exceeding configured csv.field_size_limit trigger csv.Error and raise clean DataSentinelError."""
+        import csv
+        old_limit = csv.field_size_limit(10)
+        try:
+            stream = io.StringIO("col\n123456789012345")
+            with self.assertRaises(DataSentinelError) as ctx:
+                load_csv_from_stream(stream, file_path="oversized.csv")
+            self.assertIn("CSV parsing error on line", str(ctx.exception))
+        finally:
+            csv.field_size_limit(old_limit)
+
+    def test_safe_csv_field_size_limit_configured(self):
+        """Verifies safe field size limit is configured at 10 MB."""
+        self.assertEqual(SAFE_CSV_FIELD_SIZE_LIMIT, 10 * 1024 * 1024)
 
 
 if __name__ == "__main__":

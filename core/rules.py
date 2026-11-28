@@ -16,6 +16,8 @@ class ColumnRule:
     data_type: Optional[str] = None  # "int", "float", "str"
     min_value: Optional[Union[int, float]] = None
     max_value: Optional[Union[int, float]] = None
+    min_length: Optional[int] = None
+    max_length: Optional[int] = None
 
     def __post_init__(self) -> None:
         """Validates configuration parameters upon rule creation."""
@@ -56,6 +58,33 @@ class ColumnRule:
                     f"min_value ({self.min_value}) cannot exceed max_value ({self.max_value})."
                 )
 
+        # 5. Validate string length constraints
+        if (self.min_length is not None or self.max_length is not None) and self.data_type != "str":
+            raise ValueError(
+                f"Column '{self.column}': string length constraints (min_length/max_length) "
+                f"can only be configured with data_type='str', found data_type='{self.data_type}'."
+            )
+
+        for bound_name, bound_val in (("min_length", self.min_length), ("max_length", self.max_length)):
+            if bound_val is not None:
+                if isinstance(bound_val, bool) or not isinstance(bound_val, int):
+                    raise TypeError(
+                        f"Column '{self.column}': {bound_name} must be an integer, "
+                        f"found {type(bound_val).__name__}."
+                    )
+                if bound_val < 0:
+                    raise ValueError(
+                        f"Column '{self.column}': {bound_name} cannot be negative ({bound_val})."
+                    )
+
+        # 6. Reject contradictory lengths (min_length > max_length)
+        if self.min_length is not None and self.max_length is not None:
+            if self.min_length > self.max_length:
+                raise ValueError(
+                    f"Column '{self.column}': contradictory length configuration: "
+                    f"min_length ({self.min_length}) cannot exceed max_length ({self.max_length})."
+                )
+
     @property
     def is_constrained(self) -> bool:
         """Indicates whether this rule defines any enforceable constraint that can fail validation."""
@@ -63,6 +92,11 @@ class ColumnRule:
             return True
         if self.min_value is not None or self.max_value is not None:
             return True
+        if self.data_type == "str":
+            if self.max_length is not None:
+                return True
+            if self.min_length is not None and self.min_length > 0:
+                return True
         return False
 
     def describe(self) -> str:
@@ -75,6 +109,12 @@ class ColumnRule:
             parts.append(f"Min: {self.min_value}")
         elif self.max_value is not None:
             parts.append(f"Max: {self.max_value}")
+        if self.min_length is not None and self.max_length is not None:
+            parts.append(f"Length: [{self.min_length}, {self.max_length}]")
+        elif self.min_length is not None:
+            parts.append(f"Min Length: {self.min_length}")
+        elif self.max_length is not None:
+            parts.append(f"Max Length: {self.max_length}")
         return ", ".join(parts) if parts else "No constraints"
 
     def validate(self, raw_value: Any) -> Tuple[bool, Optional[str]]:
@@ -89,6 +129,18 @@ class ColumnRule:
         val_str = str(raw_value).strip()
         if val_str == "":
             return True, None  # Empty values are handled by the completeness dimension
+
+        # String length validation (preserves whitespace in actual measurement)
+        if self.data_type == "str":
+            raw_str = str(raw_value)
+            str_len = len(raw_str)
+            preview = raw_str[:50] + "..." if str_len > 50 else raw_str
+
+            if self.min_length is not None and str_len < self.min_length:
+                return False, f"Value '{preview}' length ({str_len}) is below minimum allowed ({self.min_length})"
+            if self.max_length is not None and str_len > self.max_length:
+                return False, f"Value '{preview}' length ({str_len}) exceeds maximum allowed ({self.max_length})"
+            return True, None
 
         numeric_val: Optional[Union[int, float]] = None
 
@@ -130,3 +182,6 @@ class ColumnRule:
                 return False, f"Value {val_str} exceeds maximum allowed ({self.max_value})"
 
         return True, None
+
+    # Alias for API compatibility
+    validate_value = validate

@@ -66,6 +66,10 @@ class TestExportHelpers(unittest.TestCase):
         self.assertEqual(parsed["file_path"], "sample.csv")
         self.assertEqual(parsed["duplicate_rows_count"], 1)
         self.assertEqual(parsed["scores"]["uniqueness"], 50.0)
+        self.assertIsNone(parsed["scores"]["validity"])
+        self.assertFalse(parsed["scores"]["validity_evaluated"])
+        self.assertEqual(parsed["scores"]["evaluated_cells_count"], 0)
+        self.assertEqual(parsed["scores"]["overall"], 76.92)
 
     def test_report_to_json_with_unicode(self):
         analyzer = DataSentinel(

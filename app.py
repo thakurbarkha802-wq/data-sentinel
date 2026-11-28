@@ -4,25 +4,33 @@ Streamlit web application for real-time data quality auditing, transparent scori
 interactive rule configuration, and findings exploration.
 """
 
+import html
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional
 
 import streamlit as st
 
 from core.analyzer import DataSentinel
 from core.dashboard_helpers import (
+    MAX_UPLOAD_SIZE_BYTES,
     build_download_filename,
     clear_all_rule_widget_states,
     clear_column_widget_state,
     extract_column_names,
+    generate_dataset_profiles,
+    generate_remediation_exports,
     get_score_color,
+    neutralize_csv_formula,
     parse_rule_form_inputs,
+    sanitize_markdown_text,
+    validate_upload_size,
 )
 from core.export import report_to_json, serialize_report
 from core.loader import DataSentinelError
 from core.models import QualityIssue, QualityReport
+from core.profiler import ColumnProfile, infer_rules_from_profiles
 from core.rules import ColumnRule
 
 # Page configuration
@@ -112,7 +120,10 @@ def run_audit(
         return None
 
 
-def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
+def render_sidebar(
+    current_cols: List[str],
+    profiles: Optional[Dict[str, ColumnProfile]] = None,
+) -> Dict[str, ColumnRule]:
     """Renders the sidebar navigation, rule editor, and dataset info with stable state isolation."""
     st.sidebar.title("🛡️ DataSentinel")
     st.sidebar.caption("Data Quality & Observability Platform")
@@ -122,6 +133,17 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
     st.sidebar.markdown(
         "Configure custom constraints for columns. Unconfigured columns remain unconstrained."
     )
+
+    if current_cols and profiles:
+        if st.sidebar.button("✨ Auto-Suggest Rules", use_container_width=True):
+            inferred = infer_rules_from_profiles(profiles)
+            if inferred:
+                st.session_state["rules"] = inferred
+                clear_all_rule_widget_states(st.session_state)
+                st.sidebar.success(f"Auto-suggested {len(inferred)} rule(s)!")
+                st.rerun()
+            else:
+                st.sidebar.info("No constrained validation rules could be inferred from the dataset.")
 
     if "rules" not in st.session_state:
         st.session_state["rules"] = {}
@@ -147,6 +169,10 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
             min_val_key = f"rule_min_val_{selected_col}"
             has_max_key = f"rule_has_max_{selected_col}"
             max_val_key = f"rule_max_val_{selected_col}"
+            has_min_len_key = f"rule_has_min_len_{selected_col}"
+            min_len_key = f"rule_min_len_{selected_col}"
+            has_max_len_key = f"rule_has_max_len_{selected_col}"
+            max_len_key = f"rule_max_len_{selected_col}"
 
             rule_type = st.selectbox(
                 "Data Type Check",
@@ -157,6 +183,12 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
 
             min_val = None
             max_val = None
+            has_min = False
+            has_max = False
+            has_min_len = False
+            min_len = None
+            has_max_len = False
+            max_len = None
 
             if "Integer" in rule_type or "Decimal" in rule_type:
                 col_min, col_max = st.columns(2)
@@ -172,6 +204,20 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
                     if has_max:
                         init_max = float(existing_rule.max_value) if (existing_rule and existing_rule.max_value is not None) else 100.0
                         max_val = st.number_input("Maximum", value=init_max, step=1.0, key=max_val_key)
+            elif "Text" in rule_type:
+                col_min_len, col_max_len = st.columns(2)
+                with col_min_len:
+                    default_has_min_len = existing_rule.min_length is not None if existing_rule else False
+                    has_min_len = st.checkbox("Set Min Length", value=default_has_min_len, key=has_min_len_key)
+                    if has_min_len:
+                        init_min_len = int(existing_rule.min_length) if (existing_rule and existing_rule.min_length is not None) else 0
+                        min_len = st.number_input("Minimum Length", min_value=0, value=init_min_len, step=1, key=min_len_key)
+                with col_max_len:
+                    default_has_max_len = existing_rule.max_length is not None if existing_rule else False
+                    has_max_len = st.checkbox("Set Max Length", value=default_has_max_len, key=has_max_len_key)
+                    if has_max_len:
+                        init_max_len = int(existing_rule.max_length) if (existing_rule and existing_rule.max_length is not None) else 50
+                        max_len = st.number_input("Maximum Length", min_value=0, value=init_max_len, step=1, key=max_len_key)
 
             c_save, c_remove = st.columns(2)
             with c_save:
@@ -183,6 +229,10 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
                         min_val=min_val,
                         has_max=has_max if ("Integer" in rule_type or "Decimal" in rule_type) else False,
                         max_val=max_val,
+                        has_min_len=has_min_len if "Text" in rule_type else False,
+                        min_len=min_len,
+                        has_max_len=has_max_len if "Text" in rule_type else False,
+                        max_len=max_len,
                     )
                     if err:
                         st.sidebar.error(err)
@@ -218,15 +268,20 @@ def render_sidebar(current_cols: List[str]) -> Dict[str, ColumnRule]:
     return current_rules
 
 
-def render_score_card(label: str, score: float, subtitle: str, color_threshold: float = 80.0):
-    """Renders a styled metric card."""
+def render_score_card(label: str, score: Optional[float], subtitle: str, color_threshold: float = 80.0):
+    """Renders a styled metric card with safe HTML escaping."""
     color = get_score_color(score, color_threshold)
+    score_display = f"{score:0.1f}%" if score is not None else "N/A"
+    safe_label = html.escape(str(label))
+    safe_score = html.escape(str(score_display))
+    safe_subtitle = html.escape(str(subtitle))
+    safe_color = html.escape(str(color))
     st.markdown(
         f"""
         <div class="metric-card">
-            <div class="score-label">{label}</div>
-            <div class="score-badge" style="color: {color};">{score:0.1f}%</div>
-            <div style="font-size: 0.8rem; color: #6c757d;">{subtitle}</div>
+            <div class="score-label">{safe_label}</div>
+            <div class="score-badge" style="color: {safe_color};">{safe_score}</div>
+            <div style="font-size: 0.8rem; color: #6c757d;">{safe_subtitle}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -263,9 +318,13 @@ def main():
         uploaded_file = st.file_uploader(
             "Upload a CSV dataset",
             type=["csv"],
-            help="Upload any standard CSV file with column headers.",
+            help=f"Upload any standard CSV file with column headers (max {MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB).",
         )
         if uploaded_file is not None:
+            size_error = validate_upload_size(uploaded_file.size)
+            if size_error:
+                st.error(f"**Upload Error:** {size_error}")
+                return
             file_bytes = uploaded_file.getvalue()
             display_name = uploaded_file.name
             dataset_key = f"upload_{uploaded_file.name}_{len(file_bytes)}"
@@ -302,8 +361,11 @@ def main():
     # Extract column names quickly from headers without auditing the full dataset twice
     detected_cols = extract_column_names(file_bytes)
 
+    # Compute column profiles for smart recommendations and enriched column metrics
+    dataset_profiles = generate_dataset_profiles(file_bytes)
+
     # Render sidebar with discovered columns to allow interactive rule configuration
-    active_rules = render_sidebar(detected_cols)
+    active_rules = render_sidebar(detected_cols, dataset_profiles)
 
     # Execute single audit pass with active rules
     report = run_audit(file_bytes, display_name, active_rules)
@@ -314,7 +376,8 @@ def main():
     st.divider()
 
     # Top Overview Metrics
-    st.subheader(f"📊 Dataset Quality Overview: `{display_name}`")
+    clean_display = sanitize_markdown_text(display_name)
+    st.subheader(f"📊 Dataset Quality Overview: `{clean_display}`")
     m1, m2, m3, m4 = st.columns(4)
     with m1:
         render_score_card(
@@ -323,29 +386,40 @@ def main():
             subtitle="Weighted Quality Score",
         )
     with m2:
+        comp_label = "Completeness (35%)" if report.scores.validity is not None else "Completeness (53.8%)"
         render_score_card(
-            label="Completeness (35%)",
+            label=comp_label,
             score=report.scores.completeness,
             subtitle=f"{report.missing_values_count} missing cells",
         )
     with m3:
-        render_score_card(
-            label="Validity (35%)",
-            score=report.scores.validity,
-            subtitle=f"{report.invalid_values_count} rule violations",
-        )
+        if report.scores.validity is not None:
+            render_score_card(
+                label="Validity (35%)",
+                score=report.scores.validity,
+                subtitle=f"{report.invalid_values_count} rule violations",
+            )
+        else:
+            render_score_card(
+                label="Validity (N/A)",
+                score=None,
+                subtitle="No validation rules evaluated",
+            )
     with m4:
+        uniq_label = "Uniqueness (30%)" if report.scores.validity is not None else "Uniqueness (46.2%)"
         render_score_card(
-            label="Uniqueness (30%)",
+            label=uniq_label,
             score=report.scores.uniqueness,
             subtitle=f"{report.duplicate_rows_count} duplicate rows",
         )
 
     # Dataset metadata summary
+    safe_col_names = [sanitize_markdown_text(c) for c in report.column_names]
+    total_findings_count = report.total_issues_count if report.total_issues_count is not None else len(report.issues)
     st.caption(
         f"**Records:** {report.total_rows:,} rows • "
-        f"**Columns:** {report.total_columns} ({', '.join(report.column_names)}) • "
-        f"**Total Findings:** {len(report.issues)} issue(s)"
+        f"**Columns:** {report.total_columns} ({', '.join(safe_col_names)}) • "
+        f"**Total Findings:** {total_findings_count:,} issue(s)"
     )
 
     # Transparent Scoring Methodology Expander
@@ -353,12 +427,16 @@ def main():
         st.markdown(
             r"""
             **Overall Data Quality Formula:**
-            $$Score_{overall} = (0.35 \times Completeness) + (0.35 \times Validity) + (0.30 \times Uniqueness)$$
+            - **When Validity is measured:**
+              $$Score_{overall} = (0.35 \times Completeness) + (0.35 \times Validity) + (0.30 \times Uniqueness)$$
+            - **When Validity is not evaluated ($0$ rules configured):**
+              $$Score_{overall} = \frac{(0.35 \times Completeness) + (0.30 \times Uniqueness)}{0.65}$$
+              *(Dynamically reweighted to $53.85\%$ Completeness and $46.15\%$ Uniqueness).*
             
-            - **Completeness ($35\%$)**: $\frac{\text{Total Cells} - \text{Missing Cells}}{\text{Total Cells}} \times 100$. Blank and whitespace-only cells count as missing.
-            - **Validity ($35\%$)**: $\frac{\text{Evaluated Cells} - \text{Invalid Cells}}{\text{Evaluated Cells}} \times 100$. Evaluated on columns with configured rules. Unconfigured columns have no constraints and do not dilute the validity denominator.
-            - **Uniqueness ($30\%$)**: $\frac{\text{Total Rows} - \text{Duplicate Rows}}{\text{Total Rows}} \times 100$. The first occurrence of a record is unique; subsequent identical rows increment the duplicate count.
-            - **Empty Datasets**: An empty dataset or header-only file receives $0.0\%$ across all dimensions.
+            - **Completeness**: $\frac{\text{Total Cells} - \text{Missing Cells}}{\text{Total Cells}} \times 100$. Blank and whitespace-only cells count as missing.
+            - **Validity**: $\frac{\text{Evaluated Cells} - \text{Invalid Cells}}{\text{Evaluated Cells}} \times 100$. Evaluated on columns with configured rules. When no constrained rules are configured, validity is reported as $\text{N/A}$ without awarding arbitrary baseline points.
+            - **Uniqueness**: $\frac{\text{Total Rows} - \text{Duplicate Rows}}{\text{Total Rows}} \times 100$. The first occurrence of a record is unique; subsequent identical rows increment the duplicate count.
+            - **Empty Datasets**: An empty dataset or header-only file receives $0.0\%$ across all dimensions, with validity reported as $\text{N/A}$.
             
             *Note: This is DataSentinel's heuristic quality model designed for clear observability, not an arbitrary industry standard.*
             """
@@ -372,6 +450,12 @@ def main():
         if not report.issues:
             st.success("🎉 **No quality issues detected!** All records meet the configured quality criteria.")
         else:
+            if getattr(report, "issues_truncated", False):
+                st.warning(
+                    f"⚠️ **Findings Capped:** Showing the first {len(report.issues):,} findings "
+                    f"(out of {report.total_issues_count:,} total detected issues). "
+                    "All aggregate scores and column metrics accurately reflect the complete dataset."
+                )
             st.markdown(f"**Found {len(report.issues)} issue(s) across the dataset:**")
             
             # Interactive filtering controls
@@ -398,10 +482,10 @@ def main():
                 for issue in filtered_issues:
                     table_rows.append({
                         "Row Number": f"Row {issue.row_number}" if issue.row_number is not None else "Dataset",
-                        "Column": issue.column or "—",
+                        "Column": neutralize_csv_formula(issue.column) if issue.column else "—",
                         "Issue Type": issue.issue_type.replace("_", " ").title(),
-                        "Observed Value": str(issue.value) if issue.value is not None else "—",
-                        "Explanation": issue.message,
+                        "Observed Value": neutralize_csv_formula(issue.value),
+                        "Explanation": neutralize_csv_formula(issue.message),
                     })
                 st.dataframe(table_rows, use_container_width=True, hide_index=True)
 
@@ -412,8 +496,15 @@ def main():
         else:
             col_data = []
             for col_name, summary in report.column_summaries.items():
+                prof = dataset_profiles.get(col_name) if dataset_profiles else None
+                inferred_type_str = prof.inferred_type.title() if prof else "—"
+                if prof and prof.semantic_pattern:
+                    inferred_type_str += f" ({prof.semantic_pattern.replace('_', ' ').title()})"
+                distinct_str = str(prof.distinct_count) if prof else "—"
                 col_data.append({
-                    "Column Name": col_name,
+                    "Column Name": neutralize_csv_formula(col_name),
+                    "Inferred Type": neutralize_csv_formula(inferred_type_str),
+                    "Distinct Values": neutralize_csv_formula(distinct_str),
                     "Total Cells": summary.total_cells,
                     "Missing Cells": summary.missing_count,
                     "Completeness": f"{summary.completeness_score:0.1f}%",
@@ -440,6 +531,37 @@ def main():
 
         with st.expander("Preview JSON Export", expanded=False):
             st.json(json.loads(json_report_str))
+
+        st.divider()
+        st.markdown("#### 🧹 Data Remediation (Clean vs. Quarantine Split)")
+        st.write(
+            "Partition the dataset into clean records (ready for downstream pipelines) "
+            "and quarantined records (annotated with row numbers and exact rejection reasons). "
+            "Formula-like cells starting with `=`, `+`, `-`, `@` are safely neutralized."
+        )
+
+        remediation = generate_remediation_exports(file_bytes, active_rules, neutralize_formulas=True)
+        clean_base = PureWindowsPath(display_name).stem if display_name else "dataset"
+
+        c_clean, c_quar = st.columns(2)
+        with c_clean:
+            st.metric("Clean Rows", f"{remediation.clean_rows_count:,} / {remediation.total_rows:,}")
+            st.download_button(
+                label="⬇️ Download Clean CSV",
+                data=remediation.clean_csv,
+                file_name=f"datasentinel_clean_{clean_base}.csv",
+                mime="text/csv",
+                key="btn_download_clean_csv",
+            )
+        with c_quar:
+            st.metric("Quarantined Rows", f"{remediation.quarantined_rows_count:,} / {remediation.total_rows:,}")
+            st.download_button(
+                label="⬇️ Download Quarantine CSV",
+                data=remediation.quarantine_csv,
+                file_name=f"datasentinel_quarantine_{clean_base}.csv",
+                mime="text/csv",
+                key="btn_download_quarantine_csv",
+            )
 
 
 if __name__ == "__main__":

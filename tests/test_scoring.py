@@ -27,7 +27,7 @@ class TestScoringSystem(unittest.TestCase):
         self.assertEqual(report.scores.overall, 100.0)
 
     def test_zero_row_empty_dataset_scores_zero(self):
-        """Verifies that an empty dataset safely returns 0.0 without ZeroDivisionError."""
+        """Verifies that an empty dataset safely returns 0.0 without ZeroDivisionError and leaves validity as None."""
         headers = ["id", "name", "score"]
         rows = []
         analyzer = DataSentinel()
@@ -35,7 +35,9 @@ class TestScoringSystem(unittest.TestCase):
 
         self.assertEqual(report.total_rows, 0)
         self.assertEqual(report.scores.completeness, 0.0)
-        self.assertEqual(report.scores.validity, 0.0)
+        self.assertIsNone(report.scores.validity)
+        self.assertFalse(report.scores.validity_evaluated)
+        self.assertEqual(report.scores.evaluated_cells_count, 0)
         self.assertEqual(report.scores.uniqueness, 0.0)
         self.assertEqual(report.scores.overall, 0.0)
 
@@ -121,7 +123,7 @@ class TestScoringSystem(unittest.TestCase):
         self.assertEqual(report.scores.validity, 75.0)
 
     def test_validity_when_no_rules_configured(self):
-        # If no rules are configured at all, validity should default to 100.0%
+        """If no rules are configured at all, validity should be None and overall score dynamically reweighted."""
         headers = ["name", "city"]
         rows = [
             ["Aman", "Delhi"],
@@ -130,10 +132,15 @@ class TestScoringSystem(unittest.TestCase):
         analyzer = DataSentinel()
         report = analyzer.analyze_data(headers, rows)
 
-        self.assertEqual(report.scores.validity, 100.0)
+        self.assertIsNone(report.scores.validity)
+        self.assertFalse(report.scores.validity_evaluated)
+        self.assertEqual(report.scores.evaluated_cells_count, 0)
+        self.assertEqual(report.scores.completeness, 100.0)
+        self.assertEqual(report.scores.uniqueness, 100.0)
+        self.assertEqual(report.scores.overall, 100.0)
 
     def test_validity_when_only_unconstrained_rules_configured(self):
-        # If only unconstrained rules (like data_type='str') are configured, validity should default to 100.0%
+        """If only unconstrained rules (like data_type='str') are configured, validity is None."""
         headers = ["name", "city"]
         rows = [
             ["Aman", "Delhi"],
@@ -142,7 +149,77 @@ class TestScoringSystem(unittest.TestCase):
         analyzer = DataSentinel(rules={"city": ColumnRule(column="city", data_type="str")})
         report = analyzer.analyze_data(headers, rows)
 
-        self.assertEqual(report.scores.validity, 100.0)
+        self.assertIsNone(report.scores.validity)
+        self.assertFalse(report.scores.validity_evaluated)
+        self.assertEqual(report.scores.evaluated_cells_count, 0)
+        self.assertEqual(report.scores.overall, 100.0)
+
+    def test_validity_when_only_zero_min_length_string_rule_configured(self):
+        """min_length=0 alone on string rule is unconstrained and leaves validity as None."""
+        headers = ["name", "city"]
+        rows = [
+            ["Aman", "Delhi"],
+            ["Riya", "Mathura"],
+        ]
+        analyzer = DataSentinel(rules={"city": ColumnRule(column="city", data_type="str", min_length=0)})
+        report = analyzer.analyze_data(headers, rows)
+
+        self.assertIsNone(report.scores.validity)
+        self.assertFalse(report.scores.validity_evaluated)
+        self.assertEqual(report.scores.evaluated_cells_count, 0)
+        self.assertEqual(report.scores.overall, 100.0)
+
+    def test_validity_with_constrained_string_rule(self):
+        """Constrained string rules increment evaluated_cells_count and calculate 35/35/30 validity."""
+        headers = ["code"]
+        # 4 rows: 3 valid (len 3-5), 1 invalid ("AB", len 2)
+        rows = [
+            ["ABC"],
+            ["WXYZ"],
+            ["12345"],
+            ["AB"],  # invalid (too short)
+        ]
+        analyzer = DataSentinel(
+            rules={"code": ColumnRule(column="code", data_type="str", min_length=3, max_length=5)}
+        )
+        report = analyzer.analyze_data(headers, rows)
+
+        self.assertEqual(report.scores.evaluated_cells_count, 4)
+        self.assertTrue(report.scores.validity_evaluated)
+        self.assertEqual(report.invalid_values_count, 1)
+        self.assertEqual(report.scores.validity, 75.0)
+        self.assertEqual(report.scores.completeness, 100.0)
+        self.assertEqual(report.scores.uniqueness, 100.0)
+        # Overall = 0.35 * 100 + 0.35 * 75 + 0.30 * 100 = 35 + 26.25 + 30 = 91.25
+        self.assertEqual(report.scores.overall, 91.25)
+
+    def test_dynamic_reweighting_when_validity_is_none(self):
+        """When validity is None, overall score must normalize weights: (0.35 * C + 0.30 * U) / 0.65."""
+        headers = ["col1", "col2"]
+        # 4 rows, 2 columns = 8 cells.
+        # Row 1: ["A", "1"]
+        # Row 2: ["B", "2"]
+        # Row 3: ["",  "3"]  -> 1 missing cell
+        # Row 4: ["A", "1"]  -> 1 duplicate row
+        # Total cells = 8, missing = 1 -> Completeness = (7/8)*100 = 87.5%
+        # Total rows = 4, duplicates = 1 -> Uniqueness = (3/4)*100 = 75.0%
+        # Validity = None
+        # Expected Overall = (0.35 * 87.5 + 0.30 * 75.0) / 0.65 = (30.625 + 22.5) / 0.65 = 53.125 / 0.65 = 81.73%
+        rows = [
+            ["A", "1"],
+            ["B", "2"],
+            ["", "3"],
+            ["A", "1"],
+        ]
+        analyzer = DataSentinel()  # No rules
+        report = analyzer.analyze_data(headers, rows)
+
+        self.assertIsNone(report.scores.validity)
+        self.assertFalse(report.scores.validity_evaluated)
+        self.assertEqual(report.scores.evaluated_cells_count, 0)
+        self.assertEqual(report.scores.completeness, 87.5)
+        self.assertEqual(report.scores.uniqueness, 75.0)
+        self.assertEqual(report.scores.overall, 81.73)
 
     def test_unconstrained_custom_rule_cannot_create_invalid_findings_or_distort_validity(self):
         """Custom rules with is_constrained=False are excluded from validity evaluation."""
@@ -246,13 +323,25 @@ class TestScoringSystem(unittest.TestCase):
         # Empty dataset
         analyzer = DataSentinel()
         empty_report = analyzer.analyze_data([], [])
+        self.assertIsNone(empty_report.scores.validity)
         for score_val in [
             empty_report.scores.completeness,
-            empty_report.scores.validity,
             empty_report.scores.uniqueness,
             empty_report.scores.overall,
         ]:
             self.assertEqual(score_val, 0.0)
+
+        # Populated dataset with measured validity
+        populated_report = analyzer.analyze_data(
+            headers=["score"],
+            rows=[["50"], ["100"]],
+        )
+        self.assertGreaterEqual(populated_report.scores.completeness, 0.0)
+        self.assertLessEqual(populated_report.scores.completeness, 100.0)
+        self.assertGreaterEqual(populated_report.scores.uniqueness, 0.0)
+        self.assertLessEqual(populated_report.scores.uniqueness, 100.0)
+        self.assertGreaterEqual(populated_report.scores.overall, 0.0)
+        self.assertLessEqual(populated_report.scores.overall, 100.0)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,15 @@ from typing import List, TextIO, Tuple, Union
 from .models import QualityIssue
 
 
+SAFE_CSV_FIELD_SIZE_LIMIT: int = 10 * 1024 * 1024  # 10 MB
+
+# Set safe CSV field size limit across platforms (safely below 32-bit Windows C long limit 2147483647)
+try:
+    csv.field_size_limit(SAFE_CSV_FIELD_SIZE_LIMIT)
+except (OverflowError, Exception):
+    pass
+
+
 class DataSentinelError(Exception):
     """Base exception for user-facing DataSentinel errors."""
     pass
@@ -104,6 +113,9 @@ def load_csv_from_stream(stream: TextIO, file_path: str = "<in-memory>") -> File
                 )
             ],
         )
+    except csv.Error as e:
+        line_num = getattr(reader, "line_num", 1)
+        raise DataSentinelError(f"CSV parsing error on line {line_num}: {e}")
 
     # Strip whitespace from header names and check for empty file with blank line
     raw_headers = [h.strip() for h in first_line]
@@ -126,39 +138,43 @@ def load_csv_from_stream(stream: TextIO, file_path: str = "<in-memory>") -> File
     parsed_rows: List[Tuple[int, List[str]]] = []
     prev_line_num = reader.line_num
 
-    for row in reader:
-        start_line = prev_line_num + 1
-        end_line = reader.line_num
-        prev_line_num = end_line
+    try:
+        for row in reader:
+            start_line = prev_line_num + 1
+            end_line = reader.line_num
+            prev_line_num = end_line
 
-        # Distinguish truly blank physical lines from malformed records
-        is_blank_line = (
-            len(row) == 0
-            or (len(row) == 1 and row[0].strip() == "" and len(headers) > 1)
-        )
-
-        if is_blank_line:
-            continue
-
-        # Check for row length mismatch (malformed row)
-        if len(row) != len(headers):
-            issues.append(
-                QualityIssue(
-                    issue_type="malformed_row",
-                    row_number=start_line,
-                    message=(
-                        f"Row has {len(row)} columns, expected {len(headers)} "
-                        f"(matching header)."
-                    ),
-                )
+            # Distinguish truly blank physical lines from malformed records
+            is_blank_line = (
+                len(row) == 0
+                or (len(row) == 1 and row[0].strip() == "" and len(headers) > 1)
             )
-            # Normalize row length to avoid indexing crashes during validation
-            if len(row) < len(headers):
-                row = row + [""] * (len(headers) - len(row))
-            else:
-                row = row[:len(headers)]
 
-        parsed_rows.append((start_line, row))
+            if is_blank_line:
+                continue
+
+            # Check for row length mismatch (malformed row)
+            if len(row) != len(headers):
+                issues.append(
+                    QualityIssue(
+                        issue_type="malformed_row",
+                        row_number=start_line,
+                        message=(
+                            f"Row has {len(row)} columns, expected {len(headers)} "
+                            f"(matching header)."
+                        ),
+                    )
+                )
+                # Normalize row length to avoid indexing crashes during validation
+                if len(row) < len(headers):
+                    row = row + [""] * (len(headers) - len(row))
+                else:
+                    row = row[:len(headers)]
+
+            parsed_rows.append((start_line, row))
+    except csv.Error as e:
+        line_num = getattr(reader, "line_num", prev_line_num + 1)
+        raise DataSentinelError(f"CSV parsing error on line {line_num}: {e}")
 
     is_empty = len(parsed_rows) == 0
     if is_empty:
@@ -210,5 +226,7 @@ def load_csv(file_path: Union[str, Path]) -> FileReadResult:
             f"File encoding error while reading '{path}': {e}. "
             "Please ensure the file is saved with UTF-8 encoding."
         )
+    except DataSentinelError:
+        raise
     except Exception as e:
         raise DataSentinelError(f"Unexpected error reading '{path}': {e}")

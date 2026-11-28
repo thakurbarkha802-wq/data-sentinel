@@ -8,20 +8,40 @@ from pathlib import Path
 from typing import Dict, List, Optional, TextIO, Tuple, Union
 
 from .loader import FileReadResult, deduplicate_headers, load_csv, load_csv_from_stream
-from .models import ColumnSummary, DimensionScores, QualityIssue, QualityReport
+from .models import (
+    DEFAULT_MAX_ISSUES,
+    ColumnSummary,
+    DimensionScores,
+    IssueCollector,
+    QualityIssue,
+    QualityReport,
+)
 from .rules import ColumnRule
 
 
 class DataSentinel:
     """Configurable data quality analyzer for CSV datasets."""
 
-    def __init__(self, rules: Optional[Dict[str, ColumnRule]] = None):
-        """Initializes DataSentinel with optional column validation rules.
+    def __init__(
+        self,
+        rules: Optional[Dict[str, ColumnRule]] = None,
+        max_issues: int = DEFAULT_MAX_ISSUES,
+    ):
+        """Initializes DataSentinel with optional column validation rules and issue limit.
         
         Args:
             rules: Dictionary mapping column names to their ColumnRule.
+            max_issues: Maximum number of detailed QualityIssue instances to retain.
+                        Must be a positive integer (> 0).
         """
         self.rules: Dict[str, ColumnRule] = rules or {}
+        if isinstance(max_issues, bool) or not isinstance(max_issues, int):
+            raise TypeError(
+                f"max_issues must be an integer, found {type(max_issues).__name__}: {max_issues!r}"
+            )
+        if max_issues <= 0:
+            raise ValueError(f"max_issues must be a positive integer (> 0), found {max_issues}")
+        self.max_issues: int = max_issues
 
     def add_rule(self, rule: ColumnRule) -> None:
         """Adds or updates a column validation rule."""
@@ -83,23 +103,28 @@ class DataSentinel:
 
     def _analyze_parsed(self, parsed: FileReadResult) -> QualityReport:
         """Internal analysis engine operating on FileReadResult."""
+        collector = IssueCollector(
+            max_issues=self.max_issues,
+            initial_issues=parsed.issues,
+        )
+
         report = QualityReport(
             file_path=parsed.file_path,
             total_columns=len(parsed.headers),
             column_names=list(parsed.headers),
+            max_issues=self.max_issues,
         )
-
-        # Include any structural warnings recorded during file loading (e.g. malformed rows)
-        report.issues.extend(parsed.issues)
 
         # Handle empty dataset edge case (zero data rows or zero headers)
         if parsed.is_empty or len(parsed.rows) == 0 or len(parsed.headers) == 0:
             report.total_rows = 0
             report.scores = DimensionScores(
                 completeness=0.0,
-                validity=0.0,
+                validity=None,
                 uniqueness=0.0,
                 overall=0.0,
+                validity_evaluated=False,
+                evaluated_cells_count=0,
             )
             # Create empty column summaries if headers exist
             for col in parsed.headers:
@@ -111,6 +136,9 @@ class DataSentinel:
                     invalid_count=0,
                     rule_description=rule_desc,
                 )
+            report.issues = list(collector.retained_issues)
+            report.total_issues_count = collector.total_issues_count
+            report.issues_truncated = collector.issues_truncated
             return report
 
         total_rows = len(parsed.rows)
@@ -142,7 +170,7 @@ class DataSentinel:
                 duplicate_count += 1
                 duplicate_row_numbers.append(line_no)
                 first_line = seen_records[record_tuple]
-                report.issues.append(
+                collector.add_issue(
                     QualityIssue(
                         issue_type="duplicate_row",
                         row_number=line_no,
@@ -169,7 +197,7 @@ class DataSentinel:
                 if cell_value is None or str(cell_value).strip() == "":
                     missing_count += 1
                     col_summaries[col_name].missing_count += 1
-                    report.issues.append(
+                    collector.add_issue(
                         QualityIssue(
                             issue_type="missing_value",
                             row_number=line_no,
@@ -189,7 +217,7 @@ class DataSentinel:
                             if not is_valid:
                                 invalid_count += 1
                                 col_summaries[col_name].invalid_count += 1
-                                report.issues.append(
+                                collector.add_issue(
                                     QualityIssue(
                                         issue_type="invalid_value",
                                         row_number=line_no,
@@ -202,6 +230,9 @@ class DataSentinel:
         report.missing_values_count = missing_count
         report.invalid_values_count = invalid_count
         report.column_summaries = col_summaries
+        report.issues = list(collector.retained_issues)
+        report.total_issues_count = collector.total_issues_count
+        report.issues_truncated = collector.issues_truncated
 
         # 3. Transparent Quality Dimension Scoring
         # Completeness: Ratio of populated cells to total expected grid cells
@@ -219,15 +250,19 @@ class DataSentinel:
         uniqueness = max(0.0, min(100.0, uniqueness))
 
         # Validity: Ratio of rule-passing cells to evaluated rule-constrained cells
-        if evaluated_cells_count > 0:
-            validity = round(((evaluated_cells_count - invalid_count) / evaluated_cells_count) * 100, 2)
-        else:
-            # If no rules were configured for any column, all present data passes by default
-            validity = 100.0
-        validity = max(0.0, min(100.0, validity))
+        validity: Optional[float] = None
+        validity_evaluated = evaluated_cells_count > 0
 
-        # Weighted Overall Score: 35% Completeness, 35% Validity, 30% Uniqueness
-        overall = round((0.35 * completeness) + (0.35 * validity) + (0.30 * uniqueness), 2)
+        if validity_evaluated:
+            raw_validity = ((evaluated_cells_count - invalid_count) / evaluated_cells_count) * 100
+            validity = round(max(0.0, min(100.0, raw_validity)), 2)
+
+            # Standard weighted score: 35% Completeness, 35% Validity, 30% Uniqueness
+            overall = round((0.35 * completeness) + (0.35 * validity) + (0.30 * uniqueness), 2)
+        else:
+            # When validity is unmeasured, dynamically reweight completeness and uniqueness
+            overall = round(((0.35 * completeness) + (0.30 * uniqueness)) / 0.65, 2)
+
         overall = max(0.0, min(100.0, overall))
 
         report.scores = DimensionScores(
@@ -235,6 +270,8 @@ class DataSentinel:
             validity=validity,
             uniqueness=uniqueness,
             overall=overall,
+            validity_evaluated=validity_evaluated,
+            evaluated_cells_count=evaluated_cells_count,
         )
 
         return report

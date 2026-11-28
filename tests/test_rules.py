@@ -324,6 +324,126 @@ class TestColumnRules(unittest.TestCase):
         self.assertFalse(rule_single_min.validate(large_neg)[0])
         self.assertTrue(rule_single_min.validate("50")[0])
 
+    def test_string_length_valid_and_boundaries(self):
+        """Verifies strings within and exactly on length boundaries pass validation."""
+        rule = ColumnRule(column="username", data_type="str", min_length=3, max_length=6)
+        self.assertTrue(rule.validate("abc")[0])     # Exact min
+        self.assertTrue(rule.validate("abcd")[0])    # Inside
+        self.assertTrue(rule.validate("abcdef")[0])  # Exact max
+
+    def test_string_length_below_min_and_above_max(self):
+        """Verifies strings below min_length and above max_length fail with descriptive reasons."""
+        rule = ColumnRule(column="username", data_type="str", min_length=3, max_length=6)
+
+        # Below min
+        is_valid, reason = rule.validate("ab")
+        self.assertFalse(is_valid)
+        self.assertIn("below minimum allowed (3)", reason)
+        self.assertIn("length (2)", reason)
+
+        # Above max
+        is_valid, reason = rule.validate("abcdefg")
+        self.assertFalse(is_valid)
+        self.assertIn("exceeds maximum allowed (6)", reason)
+        self.assertIn("length (7)", reason)
+
+    def test_string_length_single_sided_min_and_max(self):
+        """Verifies single-sided minimum-only and maximum-only string length constraints."""
+        rule_min = ColumnRule(column="code", data_type="str", min_length=3)
+        self.assertTrue(rule_min.validate("abc")[0])
+        self.assertTrue(rule_min.validate("abcdefghij")[0])
+        self.assertFalse(rule_min.validate("ab")[0])
+
+        rule_max = ColumnRule(column="slug", data_type="str", max_length=5)
+        self.assertTrue(rule_max.validate("a")[0])
+        self.assertTrue(rule_max.validate("abcde")[0])
+        self.assertFalse(rule_max.validate("abcdef")[0])
+
+    def test_string_length_preserves_whitespace(self):
+        """Verifies whitespace is preserved and counted during length measurement."""
+        rule = ColumnRule(column="token", data_type="str", max_length=4)
+        # " ab " has length 4 -> valid
+        self.assertTrue(rule.validate(" ab ")[0])
+        # "  ab  " has length 6 -> invalid
+        is_valid, reason = rule.validate("  ab  ")
+        self.assertFalse(is_valid)
+        self.assertIn("length (6)", reason)
+
+    def test_string_length_missing_and_blank_skipped(self):
+        """None, empty string, and whitespace-only strings return valid to let completeness handle them."""
+        rule = ColumnRule(column="notes", data_type="str", min_length=5, max_length=20)
+        self.assertTrue(rule.validate(None)[0])
+        self.assertTrue(rule.validate("")[0])
+        self.assertTrue(rule.validate("   ")[0])
+
+    def test_string_length_constructor_validation(self):
+        """Verifies type checking and boundary validation for min_length and max_length."""
+        # Non-integer types rejected
+        for bad_val in (True, False, 3.5, "5", [3]):
+            with self.assertRaises(TypeError):
+                ColumnRule(column="col", data_type="str", min_length=bad_val)
+            with self.assertRaises(TypeError):
+                ColumnRule(column="col", data_type="str", max_length=bad_val)
+
+        # Negative bounds rejected
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="col", data_type="str", min_length=-1)
+        self.assertIn("cannot be negative", str(ctx.exception).lower())
+
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="col", data_type="str", max_length=-5)
+        self.assertIn("cannot be negative", str(ctx.exception).lower())
+
+        # Contradictory bounds rejected
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="col", data_type="str", min_length=10, max_length=5)
+        self.assertIn("contradictory length configuration", str(ctx.exception).lower())
+
+        # Length constraints rejected on non-string types
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="age", data_type="int", min_length=1)
+        self.assertIn("only be configured with data_type='str'", str(ctx.exception).lower())
+
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="price", data_type="float", max_length=10)
+        self.assertIn("only be configured with data_type='str'", str(ctx.exception).lower())
+
+        with self.assertRaises(ValueError) as ctx:
+            ColumnRule(column="untyped", min_length=2)
+        self.assertIn("only be configured with data_type='str'", str(ctx.exception).lower())
+
+    def test_string_rule_is_constrained_semantics(self):
+        """Verifies exact is_constrained rules: min_length=0 alone is unconstrained; max_length or min>0 is constrained."""
+        # Plain str: unconstrained
+        self.assertFalse(ColumnRule(column="col", data_type="str").is_constrained)
+        # min_length=0 alone: unconstrained (cannot fail any non-missing value)
+        self.assertFalse(ColumnRule(column="col", data_type="str", min_length=0).is_constrained)
+        # min_length > 0: constrained
+        self.assertTrue(ColumnRule(column="col", data_type="str", min_length=1).is_constrained)
+        self.assertTrue(ColumnRule(column="col", data_type="str", min_length=5).is_constrained)
+        # Any max_length (including 0): constrained
+        self.assertTrue(ColumnRule(column="col", data_type="str", max_length=0).is_constrained)
+        self.assertTrue(ColumnRule(column="col", data_type="str", max_length=10).is_constrained)
+        # min_length=0 with max_length: constrained
+        self.assertTrue(ColumnRule(column="col", data_type="str", min_length=0, max_length=10).is_constrained)
+
+    def test_string_length_error_message_preview_truncation(self):
+        """Values exceeding 50 characters must be truncated to a 50-character preview in failure reasons."""
+        rule = ColumnRule(column="bio", data_type="str", max_length=10)
+        long_val = "x" * 75
+        is_valid, reason = rule.validate(long_val)
+        self.assertFalse(is_valid)
+        self.assertIn("length (75) exceeds maximum allowed (10)", reason)
+        self.assertIn("x" * 50 + "...", reason)
+        self.assertNotIn("x" * 51, reason)
+
+    def test_string_rule_describe_formatting(self):
+        """Verifies describe() formatting for both bounded and unbounded string rules."""
+        self.assertEqual(ColumnRule(column="c", data_type="str").describe(), "Type: str")
+        self.assertEqual(ColumnRule(column="c", data_type="str", min_length=2).describe(), "Type: str, Min Length: 2")
+        self.assertEqual(ColumnRule(column="c", data_type="str", max_length=20).describe(), "Type: str, Max Length: 20")
+        self.assertEqual(ColumnRule(column="c", data_type="str", min_length=2, max_length=20).describe(), "Type: str, Length: [2, 20]")
+
 
 if __name__ == "__main__":
     unittest.main()

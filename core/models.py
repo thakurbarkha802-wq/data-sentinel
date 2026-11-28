@@ -8,6 +8,73 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 
+DEFAULT_MAX_ISSUES: int = 1000
+
+
+def validate_max_issues(max_issues: Any) -> Optional[int]:
+    """Validates the max_issues configuration parameter.
+
+    Accepts:
+        - Non-negative integers (>= 0)
+        - None (unlimited retention)
+
+    Rejects:
+        - Booleans (bool is a subclass of int in Python)
+        - Non-integers (float, str, etc.) -> TypeError
+        - Negative integers (< 0) -> ValueError
+    """
+    if max_issues is None:
+        return None
+    if isinstance(max_issues, bool) or not isinstance(max_issues, int):
+        raise TypeError(
+            f"max_issues must be an integer or None, found {type(max_issues).__name__}: {max_issues!r}"
+        )
+    if max_issues < 0:
+        raise ValueError(f"max_issues must be a non-negative integer (>= 0), found {max_issues}")
+    return max_issues
+
+
+class IssueCollector:
+    """Collects and bounds QualityIssue instances while preserving exact total counts."""
+
+    def __init__(
+        self,
+        max_issues: Optional[int] = DEFAULT_MAX_ISSUES,
+        initial_issues: Optional[list["QualityIssue"]] = None,
+        initial_total_count: Optional[int] = None,
+        initial_truncated: bool = False,
+    ):
+        self.max_issues: Optional[int] = validate_max_issues(max_issues)
+        self.retained_issues: list[QualityIssue] = []
+        self.total_issues_count: int = 0
+        self.issues_truncated: bool = False
+
+        if initial_issues:
+            for issue in initial_issues:
+                if self.max_issues is None or len(self.retained_issues) < self.max_issues:
+                    self.retained_issues.append(issue)
+                else:
+                    self.issues_truncated = True
+
+        if initial_total_count is not None:
+            self.total_issues_count = initial_total_count
+        else:
+            self.total_issues_count = len(initial_issues) if initial_issues else 0
+
+        if initial_truncated:
+            self.issues_truncated = True
+        elif self.max_issues is not None and self.total_issues_count > self.max_issues:
+            self.issues_truncated = True
+
+    def add_issue(self, issue: "QualityIssue") -> None:
+        """Records a quality issue, bounding memory retention while preserving exact counts."""
+        self.total_issues_count += 1
+        if self.max_issues is None or len(self.retained_issues) < self.max_issues:
+            self.retained_issues.append(issue)
+        else:
+            self.issues_truncated = True
+
+
 @dataclass
 class QualityIssue:
     """Represents a single data quality finding."""
@@ -59,18 +126,26 @@ class ColumnSummary:
 
 @dataclass
 class DimensionScores:
-    """Transparent quality dimension scores (0.0 - 100.0) and weighted overall score."""
+    """Transparent quality dimension scores (0.0 - 100.0) and weighted overall score.
+
+    validity is Optional[float]; when no constrained validation rules are evaluated,
+    validity is None and overall score dynamically reweights measured dimensions.
+    """
     completeness: float = 0.0
-    validity: float = 0.0
+    validity: Optional[float] = None
     uniqueness: float = 0.0
     overall: float = 0.0
+    validity_evaluated: bool = False
+    evaluated_cells_count: int = 0
 
-    def to_dict(self) -> dict[str, float]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "completeness": self.completeness,
             "validity": self.validity,
             "uniqueness": self.uniqueness,
             "overall": self.overall,
+            "validity_evaluated": self.validity_evaluated,
+            "evaluated_cells_count": self.evaluated_cells_count,
         }
 
 
@@ -88,6 +163,19 @@ class QualityReport:
     scores: DimensionScores = field(default_factory=DimensionScores)
     column_summaries: dict[str, ColumnSummary] = field(default_factory=dict)
     issues: list[QualityIssue] = field(default_factory=list)
+    total_issues_count: Optional[int] = None
+    issues_truncated: bool = False
+    max_issues: Optional[int] = DEFAULT_MAX_ISSUES
+
+    def __post_init__(self) -> None:
+        self.max_issues = validate_max_issues(self.max_issues)
+        if self.total_issues_count is None:
+            self.total_issues_count = len(self.issues)
+        if self.max_issues is not None and len(self.issues) > self.max_issues:
+            self.issues = self.issues[:self.max_issues]
+            self.issues_truncated = True
+        elif not self.issues_truncated and self.max_issues is not None and self.total_issues_count > self.max_issues:
+            self.issues_truncated = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -101,5 +189,8 @@ class QualityReport:
             "invalid_values_count": self.invalid_values_count,
             "scores": self.scores.to_dict(),
             "columns": {k: v.to_dict() for k, v in self.column_summaries.items()},
+            "total_issues_count": self.total_issues_count,
+            "issues_truncated": self.issues_truncated,
+            "max_issues": self.max_issues,
             "issues": [issue.to_dict() for issue in self.issues],
         }
