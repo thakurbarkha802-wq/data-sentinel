@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    @apply font-sans antialiased selection:bg-brand-cyan/20 selection:text-brand-cyan;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Custom minimal modern scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-slate-300 dark:bg-slate-700/60 rounded-full hover:bg-slate-400 dark:hover:bg-slate-600 transition-colors;
+  }
+}
+
+@layer components {
+  /* Aurora ambient backdrop orbs */
+  .aurora-bg {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+  }
+
+  .aurora-orb-1 {
+    position: absolute;
+    top: -10%;
+    left: 15%;
+    width: 500px;
+    height: 500px;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(79, 70, 229, 0.22) 0%, rgba(79, 70, 229, 0) 70%);
+    filter: blur(120px);
+  }
+
+  .aurora-orb-2 {
+    position: absolute;
+    top: 20%;
+    right: 5%;
+    width: 480px;
+    height: 480px;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(6, 182, 212, 0.18) 0%, rgba(6, 182, 212, 0) 70%);
+    filter: blur(130px);
+  }
+
+  .aurora-orb-3 {
+    position: absolute;
+    bottom: -10%;
+    left: 35%;
+    width: 550px;
+    height: 550px;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(124, 58, 237, 0.18) 0%, rgba(124, 58, 237, 0) 70%);
+    filter: blur(140px);
+  }
+
+  /* Flagship Glass Card */
+  .glass-card {
+    @apply transition-all duration-300 rounded-2xl;
+    @apply bg-white/95 border border-slate-200/90 shadow-[0_4px_24px_rgba(0,0,0,0.04)] text-slate-800;
+    @apply dark:bg-slate-900/55 dark:backdrop-blur-2xl dark:border-white/10 dark:shadow-[0_8px_32px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)] dark:text-white;
+  }
+
+  .glass-card-hover {
+    @apply glass-card hover:-translate-y-0.5 hover:shadow-[0_12px_36px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_12px_40px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.18)] dark:hover:border-white/20;
+  }
+
+  /* Buttons */
+  .glass-btn {
+    @apply px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer flex items-center gap-2;
+    @apply bg-white hover:bg-slate-100/90 text-slate-700 border border-slate-200 shadow-sm active:scale-95;
+    @apply dark:bg-white/5 dark:hover:bg-white/10 dark:text-slate-200 dark:border-white/10 dark:shadow-none;
+  }
+
+  .glass-btn-primary {
+    @apply px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer flex items-center gap-2;
+    @apply bg-gradient-to-r from-brand-indigo via-indigo-600 to-brand-cyan text-white shadow-[0_4px_16px_rgba(79,70,229,0.3)] hover:shadow-[0_6px_22px_rgba(6,182,212,0.4)] active:scale-95 border-0;
+  }
+
+  .glass-btn-emerald {
+    @apply px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer flex items-center gap-2;
+    @apply bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-[0_4px_16px_rgba(16,185,129,0.3)] hover:shadow-[0_6px_22px_rgba(16,185,129,0.4)] active:scale-95 border-0;
+  }
+
+  /* Form input / select */
+  .glass-input {
+    @apply bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-cyan/40 focus:border-transparent transition-all;
+    @apply dark:bg-slate-900/70 dark:border-white/10 dark:text-white dark:placeholder-slate-500;
+  }
+
+  /* Badges */
+  .score-label {
+    @apply text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400;
+  }
+
+  .dim-badge {
+    @apply text-xs px-2.5 py-1 rounded-full font-mono font-medium tracking-wide inline-flex items-center gap-1.5;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    @apply bg-gradient-to-r from-brand-cyan via-indigo-400 to-brand-violet bg-clip-text text-transparent;
+  }
+
+  .text-gradient-emerald {
+    @apply bg-gradient-to-r from-emerald-400 to-teal-200 bg-clip-text text-transparent;
+  }
+}
