@@ -9,6 +9,7 @@ import {
   BrainCircuit,
   Shield,
   Activity,
+  X,
 } from 'lucide-react';
 import { getHealth } from '../services/api';
 
@@ -22,7 +23,7 @@ const NAV_ITEMS = [
   { id: 'history',    label: 'Audit History',       icon: History,         badge: null },
 ];
 
-export default function Sidebar({ view, setView }) {
+export default function Sidebar({ view, setView, mobileOpen = false, onCloseMobile }) {
   const [health, setHealth] = useState(null);
 
   useEffect(() => {
@@ -35,8 +36,13 @@ export default function Sidebar({ view, setView }) {
 
   const isOnline = health?.status === 'ok';
 
-  return (
-    <aside className="w-64 flex-shrink-0 h-screen flex flex-col border-r border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/60 backdrop-blur-2xl transition-colors z-20">
+  function handleSelectView(id) {
+    setView(id);
+    if (onCloseMobile) onCloseMobile();
+  }
+
+  const sidebarBody = (isMobileDrawer = false) => (
+    <>
       {/* Brand Header with Glowing Icon */}
       <div className="px-5 py-5 border-b border-slate-200/70 dark:border-white/5 flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -58,6 +64,16 @@ export default function Sidebar({ view, setView }) {
             </div>
           </div>
         </div>
+
+        {isMobileDrawer && (
+          <button
+            onClick={onCloseMobile}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+            aria-label="Close navigation menu"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       {/* Navigation list */}
@@ -70,7 +86,7 @@ export default function Sidebar({ view, setView }) {
           return (
             <button
               key={id}
-              onClick={() => setView(id)}
+              onClick={() => handleSelectView(id)}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 group relative ${
                 isActive
                   ? 'bg-brand-cyan/10 text-brand-cyan dark:text-brand-cyan shadow-[0_0_20px_rgba(6,182,212,0.15)] border-l-2 border-l-brand-cyan'
@@ -124,6 +140,29 @@ export default function Sidebar({ view, setView }) {
           <Activity size={14} className={isOnline ? 'text-brand-emerald' : 'text-slate-400'} />
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* Desktop Sidebar (hidden below md) */}
+      <aside className="hidden md:flex w-64 flex-shrink-0 h-screen flex-col border-r border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/60 backdrop-blur-2xl transition-colors z-20">
+        {sidebarBody(false)}
+      </aside>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+          <aside className="relative w-64 max-w-[80vw] h-full flex flex-col border-r border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl shadow-2xl z-10">
+            {sidebarBody(true)}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }

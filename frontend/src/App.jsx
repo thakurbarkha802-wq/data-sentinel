@@ -29,6 +29,7 @@ export default function App() {
   const [error, setError] = useState(null);
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModal] = useState(false);
+  const [mobileNavOpen, setMobileNav] = useState(false);
 
   // Apply theme class to documentElement
   useEffect(() => {
@@ -203,7 +204,12 @@ export default function App() {
       )}
 
       {/* Frosted Sidebar */}
-      <Sidebar view={view} setView={setView} />
+      <Sidebar
+        view={view}
+        setView={setView}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNav(false)}
+      />
 
       {/* Main Viewport Container */}
       <div className="flex-1 flex flex-col min-w-0 relative z-10 overflow-hidden">
@@ -217,6 +223,7 @@ export default function App() {
           user={user}
           onOpenAuth={() => setAuthModal(true)}
           onLogout={handleLogout}
+          onToggleMobileNav={() => setMobileNav(prev => !prev)}
         />
 
         {/* Dynamic Error Notification */}

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Upload, Zap, Database, Moon, Sun, FileSpreadsheet, LogIn, LogOut } from 'lucide-react';
+import { Upload, Zap, Database, Moon, Sun, FileSpreadsheet, LogIn, LogOut, Menu } from 'lucide-react';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB client-side guard
 
@@ -23,6 +23,7 @@ export default function Header({
   user,
   onOpenAuth,
   onLogout,
+  onToggleMobileNav,
 }) {
   const fileRef = useRef(null);
 
@@ -39,22 +40,30 @@ export default function Header({
   }
 
   return (
-    <header className="h-16 flex items-center justify-between px-6 md:px-8 border-b border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl flex-shrink-0 z-10 transition-colors">
-      {/* Dataset Pill with Glowing Status Indicator */}
-      <div className="flex items-center gap-3">
+    <header className="h-16 flex items-center justify-between px-4 md:px-8 border-b border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/40 backdrop-blur-xl flex-shrink-0 z-10 transition-colors gap-2">
+      {/* Mobile Menu Toggle + Dataset Pill */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          onClick={onToggleMobileNav}
+          className="md:hidden glass-btn p-2 rounded-xl flex-shrink-0"
+          aria-label="Open navigation menu"
+        >
+          <Menu size={18} />
+        </button>
+
         {datasetName ? (
-          <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-xl bg-slate-100/90 dark:bg-white/5 border border-slate-200 dark:border-white/10 shadow-sm">
-            <span className="relative flex h-2 w-2">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/90 dark:bg-white/5 border border-slate-200 dark:border-white/10 shadow-sm min-w-0">
+            <span className="relative flex h-2 w-2 flex-shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-emerald" />
             </span>
-            <FileSpreadsheet size={14} className="text-brand-cyan" />
-            <span className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tracking-tight">
+            <FileSpreadsheet size={14} className="text-brand-cyan flex-shrink-0" />
+            <span className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 tracking-tight truncate max-w-[110px] sm:max-w-none">
               {datasetName}
             </span>
           </div>
         ) : (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.02] border border-dashed border-slate-300 dark:border-white/10 text-xs text-slate-400">
+          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100/60 dark:bg-white/[0.02] border border-dashed border-slate-300 dark:border-white/10 text-xs text-slate-400">
             <Database size={13} className="text-slate-400" />
             <span>No dataset active</span>
           </div>
@@ -62,27 +71,27 @@ export default function Header({
       </div>
 
       {/* Actions Strip */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
         {/* Load Demo Button */}
         <button
           onClick={onLoadDemo}
           disabled={loading}
-          className="glass-btn-primary disabled:opacity-40"
+          className="glass-btn-primary px-3 sm:px-4 disabled:opacity-40"
           title="Audit included sample.csv demo dataset"
         >
           <Zap size={14} className="text-brand-cyan fill-brand-cyan/20" />
-          <span>{loading ? 'Auditing…' : 'Load Demo'}</span>
+          <span className="hidden sm:inline">{loading ? 'Auditing…' : 'Load Demo'}</span>
         </button>
 
         {/* Upload CSV Button */}
         <button
           onClick={() => fileRef.current?.click()}
           disabled={loading}
-          className="glass-btn disabled:opacity-40"
+          className="glass-btn px-3 sm:px-3.5 disabled:opacity-40"
           title="Upload local CSV file (up to 100 MB)"
         >
           <Upload size={14} className="text-slate-500 dark:text-slate-400" />
-          <span>Upload CSV</span>
+          <span className="hidden sm:inline">Upload CSV</span>
         </button>
         <input
           ref={fileRef}
