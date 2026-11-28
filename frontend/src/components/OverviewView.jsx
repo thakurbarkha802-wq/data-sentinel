@@ -89,11 +89,30 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
   const totalFindings = missingCount + invalidCount + duplicateCount;
 
   // Clean / Quarantine metrics
-  const totalRows = report?.total_rows || 1;
-  const cleanCount = remediation?.clean_rows_count ?? (totalRows - (report?.duplicate_rows_count || 0));
-  const quarantinedCount = remediation?.quarantined_rows_count ?? Math.min(totalRows, totalFindings);
-  const cleanPct = Math.round((cleanCount / totalRows) * 100);
-  const quarPct = 100 - cleanPct;
+  const rawTotalRows = report?.total_rows ?? 0;
+  const totalRows = rawTotalRows || 1;
+  const issuesList = useMemo(() => {
+    const raw = report?.issues;
+    return Array.isArray(raw) ? raw : Object.values(raw || {});
+  }, [report?.issues]);
+
+  const quarantinedCount = useMemo(() => {
+    const remQuar = remediation?.quarantined_rows_count ?? remediation?.quarantined_rows;
+    if (remQuar != null) {
+      return Math.min(rawTotalRows, Math.max(0, remQuar));
+    }
+    const defectiveRows = new Set(
+      issuesList
+        .map(iss => iss.row_number ?? iss.row_index)
+        .filter(rowNum => rowNum != null)
+    );
+    const derived = defectiveRows.size > 0 ? defectiveRows.size : totalFindings;
+    return Math.min(rawTotalRows, Math.max(0, derived));
+  }, [remediation, rawTotalRows, issuesList, totalFindings]);
+
+  const cleanCount = Math.max(0, rawTotalRows - quarantinedCount);
+  const cleanPct = rawTotalRows > 0 ? Math.round((cleanCount / rawTotalRows) * 100) : 0;
+  const quarPct = rawTotalRows > 0 ? 100 - cleanPct : 0;
 
   // Chart data: Column completeness
   const colCompleteData = useMemo(() => {
@@ -416,7 +435,7 @@ export default function OverviewView({ auditData, setView, onExportClean }) {
           <div className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/[0.02]">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Total Records</div>
             <div className="font-mono font-bold text-base text-slate-800 dark:text-white mt-0.5">
-              {totalRows.toLocaleString()}
+              {rawTotalRows.toLocaleString()}
             </div>
           </div>
           <div className="px-3 py-2 rounded-xl bg-emerald-500/[0.04] border border-emerald-500/10">
