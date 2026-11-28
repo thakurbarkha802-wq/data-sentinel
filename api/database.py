@@ -15,10 +15,14 @@ SessionLocal = None
 
 
 def normalize_database_url(db_url: str) -> str:
-    """Normalizes legacy 'postgres://' URLs to SQLAlchemy-compatible 'postgresql://'."""
+    """Normalizes PostgreSQL URLs to SQLAlchemy's 'postgresql+psycopg://' dialect."""
     cleaned = db_url.strip()
     if cleaned.startswith("postgres://"):
-        return "postgresql://" + cleaned[len("postgres://"):]
+        return "postgresql+psycopg://" + cleaned[len("postgres://"):]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql://"):]
+    if cleaned.startswith("postgresql+psycopg2://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql+psycopg2://"):]
     return cleaned
 
 

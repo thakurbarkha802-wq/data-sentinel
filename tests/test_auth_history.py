@@ -174,21 +174,25 @@ class TestAuthAndHistory(unittest.TestCase):
         self.assertEqual(len(hist_a_after.json()), 0)
 
     def test_04_postgres_url_normalization_and_ddl_compilation(self):
-        """DATABASE_URL normalizes postgres:// -> postgresql:// and ORM DDL compiles for PostgreSQL."""
+        """DATABASE_URL normalizes postgres:// and postgresql:// -> postgresql+psycopg:// and compiles DDL."""
         neon_legacy_url = "postgres://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require"
-        self.assertEqual(
-            normalize_database_url(neon_legacy_url),
-            "postgresql://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require",
-        )
+        neon_pg_url = "postgresql://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require"
+        expected_url = "postgresql+psycopg://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require"
+
+        self.assertEqual(normalize_database_url(neon_legacy_url), expected_url)
+        self.assertEqual(normalize_database_url(neon_pg_url), expected_url)
 
         with patch.dict(os.environ, {"DATABASE_URL": neon_legacy_url}, clear=False):
-            self.assertEqual(
-                resolve_database_url(),
-                "postgresql://user:pass@ep-cool.neon.tech/datasentinel?sslmode=require",
-            )
+            self.assertEqual(resolve_database_url(), expected_url)
 
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(resolve_database_url(), "sqlite:///./datasentinel.db")
+
+        # Verify SQLAlchemy loads the psycopg v3 dialect cleanly without ModuleNotFoundError
+        from api.database import _create_engine
+        pg_engine = _create_engine(expected_url)
+        self.assertEqual(pg_engine.dialect.driver, "psycopg")
+        pg_engine.dispose()
 
         # Verify SQLAlchemy DDL compiles cleanly for PostgreSQL (SERIAL + TIMESTAMP + FK)
         pg_dialect = postgresql.dialect()
