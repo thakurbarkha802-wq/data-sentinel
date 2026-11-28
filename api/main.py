@@ -97,7 +97,7 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-API_MAX_UPLOAD_SIZE_BYTES = int(os.getenv("DATASENTINEL_MAX_UPLOAD_MB", "100")) * 1024 * 1024
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
 UPLOAD_CHUNK_SIZE_BYTES = 1024 * 1024  # 1 MB chunks
 
 
@@ -132,7 +132,14 @@ def _column_profile_to_response(prof: ColumnProfile) -> ColumnProfileResponse:
 
 
 async def _read_and_validate_upload(file: UploadFile) -> bytes:
-    """Reads uploaded file in 1 MB chunks and enforces API_MAX_UPLOAD_SIZE_BYTES."""
+    """Validates .csv extension, reads upload in 1 MB chunks, and enforces MAX_UPLOAD_BYTES."""
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only .csv files are supported.",
+        )
+
     chunks: List[bytes] = []
     total_bytes = 0
     while True:
@@ -140,11 +147,10 @@ async def _read_and_validate_upload(file: UploadFile) -> bytes:
         if not chunk:
             break
         total_bytes += len(chunk)
-        if total_bytes > API_MAX_UPLOAD_SIZE_BYTES:
-            max_mb = max(1, API_MAX_UPLOAD_SIZE_BYTES // (1024 * 1024))
+        if total_bytes > MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
-                detail=f"File exceeds maximum allowed upload size of {max_mb} MB.",
+                detail="File too large. Maximum allowed size is 15 MB.",
             )
         chunks.append(chunk)
     return b"".join(chunks)

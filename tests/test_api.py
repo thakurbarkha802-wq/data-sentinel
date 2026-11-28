@@ -219,19 +219,29 @@ class TestDataSentinelAPI(unittest.TestCase):
         # Check quarantine CSV has reason
         self.assertIn("_quarantine_reasons", data["quarantine_csv"])
 
+    def test_upload_non_csv_extension_rejected(self):
+        """POST endpoints reject non-.csv filenames with HTTP 400."""
+        files = {"file": ("notes.txt", b"a,b\n1,2\n", "text/plain")}
+        response = self.client.post("/api/v1/audit", files=files)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "Only .csv files are supported.")
+
     def test_upload_size_limit_exceeded(self):
-        """POST endpoints reject files exceeding API_MAX_UPLOAD_SIZE_BYTES with HTTP 413."""
-        with patch("api.main.API_MAX_UPLOAD_SIZE_BYTES", 1024):
+        """POST endpoints reject files exceeding MAX_UPLOAD_BYTES with HTTP 413."""
+        with patch("api.main.MAX_UPLOAD_BYTES", 1024):
             oversized_bytes = b"x" * 2048
             files = {"file": ("huge.csv", oversized_bytes, "text/csv")}
             response = self.client.post("/api/v1/audit", files=files)
             self.assertEqual(response.status_code, 413)
-            self.assertIn("exceeds maximum allowed upload size", response.json()["detail"])
+            self.assertEqual(
+                response.json()["detail"],
+                "File too large. Maximum allowed size is 15 MB.",
+            )
 
     def test_upload_invalid_utf8_binary(self):
-        """POST endpoints reject non-UTF-8 binary files with HTTP 400."""
+        """POST endpoints reject non-UTF-8 binary .csv files with HTTP 400."""
         invalid_binary = b"\x80\x81\xff\xfe\x00\x01\x02"
-        files = {"file": ("binary.dat", invalid_binary, "application/octet-stream")}
+        files = {"file": ("binary.csv", invalid_binary, "text/csv")}
         response = self.client.post("/api/v1/audit", files=files)
         self.assertEqual(response.status_code, 400)
         self.assertIn("Invalid file encoding", response.json()["detail"])

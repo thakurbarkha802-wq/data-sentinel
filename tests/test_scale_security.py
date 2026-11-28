@@ -57,15 +57,18 @@ class TestScaleAndSecurity(unittest.TestCase):
             rate_limiter.reset()
 
     def test_chunked_upload_guard_rejects_oversized_payload(self):
-        """Chunked upload reader rejects payloads exceeding API_MAX_UPLOAD_SIZE_BYTES with 413."""
-        with patch("api.main.API_MAX_UPLOAD_SIZE_BYTES", 1024):
+        """Chunked upload reader rejects payloads exceeding MAX_UPLOAD_BYTES with 413."""
+        with patch("api.main.MAX_UPLOAD_BYTES", 1024):
             oversized = b"a,b\n" + (b"1,2\n" * 400)  # > 1024 bytes
             resp = self.client.post(
                 "/api/v1/remediate",
                 files={"file": ("large.csv", oversized, "text/csv")},
             )
             self.assertEqual(resp.status_code, 413)
-            self.assertIn("exceeds maximum allowed upload size", resp.json()["detail"])
+            self.assertEqual(
+                resp.json()["detail"],
+                "File too large. Maximum allowed size is 15 MB.",
+            )
 
 
 if __name__ == "__main__":
