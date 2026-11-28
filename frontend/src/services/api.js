@@ -3,7 +3,7 @@
  * All endpoints proxy through Vite's /api -> http://127.0.0.1:8000.
  */
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'datasentinel_token';
 
 export function getStoredToken() {

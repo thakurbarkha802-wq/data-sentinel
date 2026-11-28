@@ -68,7 +68,7 @@ app = FastAPI(
 # Ensure tables are ready even when TestClient is invoked without lifespan context
 init_db()
 
-# CORS Configuration (comma-separated CORS_ORIGINS env var, with local dev fallback)
+# CORS Configuration (comma-separated CORS_ORIGINS env var, supporting '*' or specific URLs, with local dev fallback)
 _default_cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
 _raw_cors_origins = os.getenv("CORS_ORIGINS", "")
 _cors_origins = [
@@ -76,11 +76,12 @@ _cors_origins = [
     for origin in _raw_cors_origins.split(",")
     if origin.strip()
 ] or _default_cors_origins
+_allow_wildcard_cors = "*" in _cors_origins
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins,
-    allow_credentials=True,
+    allow_origins=["*"] if _allow_wildcard_cors else _cors_origins,
+    allow_credentials=not _allow_wildcard_cors,
     allow_methods=["*"],
     allow_headers=["*"],
 )
