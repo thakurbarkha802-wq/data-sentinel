@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import os
+import re
 from typing import Optional
 
 import bcrypt
@@ -16,8 +17,49 @@ from api.models_db import User
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 _DEFAULT_DEV_SECRET = "datasentinel-local-dev-secret-change-in-production"
+_EMAIL_REGEX = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"
+)
 
 security_scheme = HTTPBearer(auto_error=False)
+
+
+def normalize_and_validate_email(email: str) -> str:
+    """Normalizes email (strip + lowercase) and enforces strict email format."""
+    normalized = (email or "").strip().lower()
+    if (
+        not normalized
+        or len(normalized) > 254
+        or ".." in normalized
+        or not _EMAIL_REGEX.match(normalized)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+
+    local_part, domain_part = normalized.split("@", 1)
+    if (
+        not local_part
+        or len(local_part) > 64
+        or local_part.startswith(".")
+        or local_part.endswith(".")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+
+    labels = domain_part.split(".")
+    if len(labels[-1]) < 2 or any(
+        not lbl or lbl.startswith("-") or lbl.endswith("-") for lbl in labels
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter a valid email address.",
+        )
+
+    return normalized
 
 
 def get_jwt_secret() -> str:

@@ -3,6 +3,18 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Shield, Mail, Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { loginUser, registerUser, setStoredToken } from '../services/api';
 
+const EMAIL_REGEX = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+function isValidEmail(val) {
+  if (!val || val.length > 254 || val.includes('..')) return false;
+  if (!EMAIL_REGEX.test(val)) return false;
+  const [local, domain] = val.split('@');
+  if (!local || local.length > 64 || local.startsWith('.') || local.endsWith('.')) return false;
+  const labels = domain.split('.');
+  if (labels[labels.length - 1].length < 2) return false;
+  return labels.every(lbl => lbl.length > 0 && !lbl.startsWith('-') && !lbl.endsWith('-'));
+}
+
 export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode = 'login' }) {
   const [mode, setMode]         = useState(initialMode);
   const [fullName, setFullName] = useState('');
@@ -22,8 +34,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
     e.preventDefault();
     setError(null);
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmail(normalizedEmail)) {
       setError('Please enter a valid email address.');
       return;
     }
@@ -45,8 +57,8 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
     setLoading(true);
     try {
       const data = mode === 'register'
-        ? await registerUser(fullName.trim(), trimmedEmail, password)
-        : await loginUser(trimmedEmail, password);
+        ? await registerUser(fullName.trim(), normalizedEmail, password)
+        : await loginUser(normalizedEmail, password);
 
       setStoredToken(data.access_token);
       onAuthSuccess(data.user);
@@ -132,7 +144,7 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, initialMode 
           )}
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {mode === 'register' && (
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">

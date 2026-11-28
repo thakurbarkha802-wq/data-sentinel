@@ -18,6 +18,7 @@ from api.auth import (
     get_current_user,
     get_optional_current_user,
     hash_password,
+    normalize_and_validate_email,
     verify_password,
 )
 from api.database import get_db, init_db
@@ -227,12 +228,7 @@ async def register_user(
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     """Registers a new user account and returns a JWT access token."""
-    normalized_email = payload.email.strip().lower()
-    if "@" not in normalized_email or "." not in normalized_email.split("@")[-1]:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Please provide a valid email address.",
-        )
+    normalized_email = normalize_and_validate_email(payload.email)
 
     existing = db.query(User).filter(User.email == normalized_email).first()
     if existing is not None:
@@ -264,7 +260,7 @@ async def login_user(
     db: Session = Depends(get_db),
 ) -> AuthResponse:
     """Authenticates an existing user and returns a JWT access token."""
-    normalized_email = payload.email.strip().lower()
+    normalized_email = normalize_and_validate_email(payload.email)
     user = db.query(User).filter(User.email == normalized_email).first()
     if user is None or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(

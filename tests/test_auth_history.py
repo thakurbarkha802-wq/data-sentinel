@@ -200,6 +200,45 @@ class TestAuthAndHistory(unittest.TestCase):
             ddl = str(CreateTable(table).compile(dialect=pg_dialect))
             self.assertIn("SERIAL", ddl.upper())
 
+    def test_05_email_validation_and_normalization(self):
+        """Auth endpoints strictly reject malformed emails and normalize valid emails."""
+        invalid_emails = [
+            "not-an-email",
+            "@example.com",
+            "user@",
+            "user@domain",
+            "user@.com",
+            "user@domain.",
+            "user@domain.c",
+            "user name@example.com",
+            "user@exa mple.com",
+            "user@@example.com",
+            "user..name@example.com",
+        ]
+        for bad_email in invalid_emails:
+            reg_resp = self._register("Test User", bad_email, "password123")
+            self.assertEqual(reg_resp.status_code, 400, msg=f"Expected 400 for {bad_email!r}")
+            self.assertEqual(reg_resp.json()["detail"], "Please enter a valid email address.")
+
+            login_resp = self.client.post(
+                "/api/v1/auth/login",
+                json={"email": bad_email, "password": "password123"},
+            )
+            self.assertEqual(login_resp.status_code, 400, msg=f"Expected 400 for {bad_email!r}")
+            self.assertEqual(login_resp.json()["detail"], "Please enter a valid email address.")
+
+        # Valid email with surrounding whitespace & mixed case is normalized
+        reg_ok = self._register("Jane Doe", "  Jane.Doe+dev@Example.CO.UK  ", "password123")
+        self.assertEqual(reg_ok.status_code, 200)
+        self.assertEqual(reg_ok.json()["user"]["email"], "jane.doe+dev@example.co.uk")
+
+        login_ok = self.client.post(
+            "/api/v1/auth/login",
+            json={"email": "JANE.DOE+DEV@example.co.uk ", "password": "password123"},
+        )
+        self.assertEqual(login_ok.status_code, 200)
+        self.assertEqual(login_ok.json()["user"]["email"], "jane.doe+dev@example.co.uk")
+
 
 if __name__ == "__main__":
     unittest.main()
