@@ -68,10 +68,18 @@ app = FastAPI(
 # Ensure tables are ready even when TestClient is invoked without lifespan context
 init_db()
 
-# CORS Configuration for local frontend dev server
+# CORS Configuration (comma-separated CORS_ORIGINS env var, with local dev fallback)
+_default_cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+_raw_cors_origins = os.getenv("CORS_ORIGINS", "")
+_cors_origins = [
+    origin.strip().rstrip("/")
+    for origin in _raw_cors_origins.split(",")
+    if origin.strip()
+] or _default_cors_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
