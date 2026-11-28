@@ -1,12 +1,13 @@
 """DataSentinel Interactive Dashboard
 
 Streamlit web application for real-time data quality auditing, transparent scoring,
-interactive rule configuration, and findings exploration.
+interactive rule configuration, and findings exploration with Vercel-grade dark glassmorphism.
 """
 
 import html
 import io
 import json
+import re
 from pathlib import Path, PureWindowsPath
 from typing import Dict, List, Optional
 
@@ -41,30 +42,242 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Custom styling for high-contrast, clean visual presentation
-st.markdown(
+
+def _render_html(html_str: str, sidebar: bool = False) -> None:
+    """Renders HTML in Streamlit with strictly stripped leading whitespace on all lines.
+
+    CRITICAL FIX: CommonMark treats lines with 4+ leading spaces as <pre><code> blocks.
+    Stripping leading/trailing whitespace from every line guarantees raw HTML/SVG elements
+    never render as raw code block text.
+    """
+    clean_lines = [line.strip() for line in html_str.splitlines() if line.strip()]
+    cleaned = "\n".join(clean_lines)
+    if sidebar:
+        st.sidebar.markdown(cleaned, unsafe_allow_html=True)
+    else:
+        st.markdown(cleaned, unsafe_allow_html=True)
+
+
+# Linear / Vercel-Grade Dark Glassmorphic Design System
+_render_html(
     """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+    html, body, [class*="css"], .stMarkdown {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* Ambient deep-space canvas with 3 soft radial mesh glows */
+    .stApp {
+        background-color: #060913;
+        background-image:
+            radial-gradient(circle at 10% 8%, rgba(14, 165, 233, 0.15) 0%, transparent 45%),
+            radial-gradient(circle at 90% 12%, rgba(139, 92, 246, 0.14) 0%, transparent 45%),
+            radial-gradient(circle at 50% 92%, rgba(16, 185, 129, 0.12) 0%, transparent 45%);
+        background-attachment: fixed;
+    }
+
+    /* Streamlit header transparency */
+    header[data-testid="stHeader"] {
+        background: transparent !important;
+    }
+
+    /* Sidebar polish & padding fix to avoid text clipping */
+    section[data-testid="stSidebar"] {
+        background-color: #090D1A !important;
+        border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
+    }
+
+    section[data-testid="stSidebar"] > div {
+        padding: 1.5rem 1.25rem !important;
+    }
+
+    /* Glass card styling */
+    .glass-card {
+        background: linear-gradient(135deg, rgba(17, 24, 39, 0.72), rgba(15, 23, 42, 0.55));
+        backdrop-filter: blur(20px) saturate(160%);
+        -webkit-backdrop-filter: blur(20px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        border-radius: 16px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        padding: 22px;
+        transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .glass-card:hover {
+        transform: translateY(-3px);
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+
     .metric-card {
-        background-color: #f8f9fa;
-        border: 1px solid #e9ecef;
-        border-radius: 8px;
-        padding: 16px;
         text-align: center;
+        padding: 18px 12px;
     }
-    .score-badge {
-        font-size: 2.2rem;
-        font-weight: 700;
-    }
+
     .score-label {
-        font-size: 0.9rem;
-        color: #6c757d;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #94A3B8;
         text-transform: uppercase;
-        letter-spacing: 0.5px;
+        letter-spacing: 1px;
+        margin-bottom: 4px;
+    }
+
+    .score-subtitle {
+        font-size: 0.82rem;
+        color: #94A3B8;
+        margin-top: 8px;
+    }
+
+    /* Hero Banner */
+    .hero-container {
+        background: linear-gradient(135deg, rgba(30, 41, 59, 0.72) 0%, rgba(15, 23, 42, 0.85) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.10);
+        border-radius: 18px;
+        padding: 24px 28px;
+        margin-bottom: 22px;
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    .gradient-title {
+        font-size: 2.2rem;
+        font-weight: 800;
+        margin: 0;
+        padding: 0;
+        background: linear-gradient(135deg, #38BDF8 0%, #818CF8 50%, #C084FC 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        letter-spacing: -0.5px;
+    }
+
+    .hero-subtitle {
+        color: #94A3B8;
+        font-size: 0.95rem;
+        margin: 6px 0 0 0;
+    }
+
+    .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        border-radius: 9999px;
+        padding: 6px 14px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #34D399;
+        letter-spacing: 0.3px;
+    }
+
+    .pulse-dot {
+        width: 8px;
+        height: 8px;
+        background-color: #10B981;
+        border-radius: 50%;
+        box-shadow: 0 0 10px #10B981;
+        animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+        0% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.4; transform: scale(0.85); }
+        100% { opacity: 1; transform: scale(1); }
+    }
+
+    .workflow-strip {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 18px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        flex-wrap: wrap;
+    }
+
+    .workflow-step {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 8px;
+        padding: 6px 12px;
+    }
+
+    .step-num {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #38BDF8;
+        background: rgba(56, 189, 248, 0.15);
+        padding: 2px 6px;
+        border-radius: 4px;
+    }
+
+    .step-text {
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: #E2E8F0;
+    }
+
+    .workflow-arrow {
+        color: #64748B;
+        font-weight: 700;
+        font-size: 0.9rem;
+    }
+
+    .rule-pill {
+        background: rgba(56, 189, 248, 0.08);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        border-radius: 8px;
+        padding: 8px 12px;
+        margin-bottom: 8px;
+        font-size: 0.82rem;
+    }
+
+    /* Polished Tab Pills */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+        background: rgba(15, 23, 42, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 6px;
+    }
+
+    .stTabs [data-baseweb="tab"] {
+        height: 40px;
+        border-radius: 8px;
+        color: #94A3B8;
+        font-weight: 500;
+        font-size: 0.88rem;
+        padding: 0 16px;
+        border: none !important;
+        background: transparent;
+        transition: all 0.2s ease;
+    }
+
+    .stTabs [data-baseweb="tab"]:hover {
+        color: #F8FAFC;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    .stTabs [aria-selected="true"] {
+        background: rgba(56, 189, 248, 0.15) !important;
+        color: #38BDF8 !important;
+        font-weight: 600 !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+
+    .stTabs [data-baseweb="tab-highlight"] {
+        display: none;
     }
     </style>
-    """,
-    unsafe_allow_html=True,
+    """
 )
 
 
@@ -93,7 +306,7 @@ def run_audit(
     rules: Dict[str, ColumnRule],
 ) -> Optional[QualityReport]:
     """Safely executes DataSentinel analysis in memory without disk persistence.
-    
+
     Ensures local file paths are not leaked and resources are cleaned up immediately.
     """
     try:
@@ -125,25 +338,34 @@ def render_sidebar(
     profiles: Optional[Dict[str, ColumnProfile]] = None,
 ) -> Dict[str, ColumnRule]:
     """Renders the sidebar navigation, rule editor, and dataset info with stable state isolation."""
-    st.sidebar.title("🛡️ DataSentinel")
-    st.sidebar.caption("Data Quality & Observability Platform")
+    _render_html(
+        """
+        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
+            <span style="font-size: 1.8rem;">🛡️</span>
+            <div>
+                <div style="font-weight: 800; font-size: 1.25rem; color: #F8FAFC; letter-spacing: -0.3px;">DataSentinel</div>
+                <div style="font-size: 0.72rem; color: #38BDF8; font-weight: 700; letter-spacing: 0.8px;">DATA QUALITY ENGINE</div>
+            </div>
+        </div>
+        """,
+        sidebar=True,
+    )
     st.sidebar.divider()
 
-    st.sidebar.subheader("⚙️ Validation Rules")
-    st.sidebar.markdown(
-        "Configure custom constraints for columns. Unconfigured columns remain unconstrained."
-    )
+    st.sidebar.markdown("### ⚙️ Validation Rules")
+    st.sidebar.caption("Define column constraints or auto-infer expectations directly from data profiles.")
 
+    # High-visibility primary action button right at top of rules
     if current_cols and profiles:
-        if st.sidebar.button("✨ Auto-Suggest Rules", use_container_width=True):
+        if st.sidebar.button("✨ Auto-Detect & Apply Rules", type="primary", use_container_width=True):
             inferred = infer_rules_from_profiles(profiles)
             if inferred:
                 st.session_state["rules"] = inferred
                 clear_all_rule_widget_states(st.session_state)
-                st.sidebar.success(f"Auto-suggested {len(inferred)} rule(s)!")
+                st.sidebar.success(f"Inferred and applied {len(inferred)} rule(s)!")
                 st.rerun()
             else:
-                st.sidebar.info("No constrained validation rules could be inferred from the dataset.")
+                st.sidebar.info("No constrained rules could be inferred from the dataset.")
 
     if "rules" not in st.session_state:
         st.session_state["rules"] = {}
@@ -151,9 +373,9 @@ def render_sidebar(
     current_rules: Dict[str, ColumnRule] = st.session_state["rules"]
 
     if current_cols:
-        with st.sidebar.expander("Add or Edit Column Rule", expanded=False):
+        with st.sidebar.expander("🛠️ Manual Column Rule Editor", expanded=False):
             selected_col = st.selectbox("Target Column", options=current_cols, key="rule_col_select")
-            
+
             existing_rule = current_rules.get(selected_col)
             default_type_idx = 0
             if existing_rule and existing_rule.data_type == "int":
@@ -252,11 +474,21 @@ def render_sidebar(
                     st.rerun()
 
     # Active rules display
+    st.sidebar.markdown("---")
     if current_rules:
         st.sidebar.markdown("**Active Rules:**")
         for col_name, rule in current_rules.items():
-            st.sidebar.info(f"**{col_name}**: {rule.describe()}")
-        if st.sidebar.button("Clear All Rules"):
+            safe_col = html.escape(col_name)
+            safe_desc = html.escape(rule.describe())
+            _render_html(
+                f"""
+                <div class="rule-pill">
+                    <strong style="color: #38BDF8;">{safe_col}</strong>: <span style="color: #CBD5E1;">{safe_desc}</span>
+                </div>
+                """,
+                sidebar=True,
+            )
+        if st.sidebar.button("Clear All Rules", use_container_width=True):
             clear_all_rule_widget_states(st.session_state)
             st.session_state["rules"] = {}
             st.rerun()
@@ -269,30 +501,90 @@ def render_sidebar(
 
 
 def render_score_card(label: str, score: Optional[float], subtitle: str, color_threshold: float = 80.0):
-    """Renders a styled metric card with safe HTML escaping."""
+    """Renders a styled glassmorphic metric card with an inline SVG circular progress gauge."""
     color = get_score_color(score, color_threshold)
-    score_display = f"{score:0.1f}%" if score is not None else "N/A"
     safe_label = html.escape(str(label))
-    safe_score = html.escape(str(score_display))
     safe_subtitle = html.escape(str(subtitle))
     safe_color = html.escape(str(color))
-    st.markdown(
+
+    # Safe XML identifier for SVG filter ID
+    safe_id = re.sub(r"[^a-zA-Z0-9_]", "_", str(label).lower())
+
+    radius = 44
+    circumference = 276.46
+
+    if score is not None:
+        clamped_score = max(0.0, min(100.0, float(score)))
+        offset = circumference * (1.0 - (clamped_score / 100.0))
+        score_display = f"{score:0.1f}%"
+        safe_score = html.escape(score_display)
+        svg_content = f"""
+            <defs>
+                <filter id="glow-{safe_id}" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="0" stdDeviation="3.5" flood-color="{safe_color}" flood-opacity="0.6"/>
+                </filter>
+            </defs>
+            <circle cx="55" cy="55" r="{radius}" stroke="rgba(255, 255, 255, 0.08)" stroke-width="8" fill="none" />
+            <circle cx="55" cy="55" r="{radius}" stroke="{safe_color}" stroke-width="8" fill="none"
+                stroke-linecap="round" stroke-dasharray="{circumference}" stroke-dashoffset="{offset:.2f}"
+                transform="rotate(-90 55 55)" filter="url(#glow-{safe_id})" />
+            <text x="55" y="62" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700" fill="{safe_color}">{safe_score}</text>
+        """
+    else:
+        svg_content = f"""
+            <circle cx="55" cy="55" r="{radius}" stroke="rgba(148, 163, 184, 0.25)" stroke-width="5" fill="none"
+                stroke-dasharray="6 4" />
+            <text x="55" y="62" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="18" font-weight="700" fill="#94A3B8">N/A</text>
+        """
+
+    _render_html(
         f"""
-        <div class="metric-card">
+        <div class="glass-card metric-card">
             <div class="score-label">{safe_label}</div>
-            <div class="score-badge" style="color: {safe_color};">{safe_score}</div>
-            <div style="font-size: 0.8rem; color: #6c757d;">{safe_subtitle}</div>
+            <div style="display: flex; justify-content: center; align-items: center; margin: 12px 0 8px 0;">
+                <svg width="110" height="110" viewBox="0 0 110 110">
+                    {svg_content}
+                </svg>
+            </div>
+            <div class="score-subtitle">{safe_subtitle}</div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
 def main():
-    st.title("🛡️ DataSentinel — Data Quality & Observability")
-    st.markdown(
-        "Audit tabular CSV datasets in real time for **completeness**, **validity**, "
-        "and **uniqueness** with transparent, explainable scoring."
+    # Hero Banner with live status pill and guided 3-step workflow
+    _render_html(
+        """
+        <div class="hero-container">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+                <div>
+                    <h1 class="gradient-title">🛡️ DataSentinel</h1>
+                    <p class="hero-subtitle">Real-Time Data Quality Observability, Smart Profiling & Actionable Remediation Platform</p>
+                </div>
+                <div class="status-pill">
+                    <span class="pulse-dot"></span>
+                    <span>Engine Ready • Zero-Dependency Core</span>
+                </div>
+            </div>
+            <div class="workflow-strip">
+                <div class="workflow-step">
+                    <span class="step-num">01</span>
+                    <span class="step-text">Ingest & Profile Dataset</span>
+                </div>
+                <div class="workflow-arrow">→</div>
+                <div class="workflow-step">
+                    <span class="step-num">02</span>
+                    <span class="step-text">Smart Rule Inference</span>
+                </div>
+                <div class="workflow-arrow">→</div>
+                <div class="workflow-step">
+                    <span class="step-num">03</span>
+                    <span class="step-text">Audit, Gate & Quarantine</span>
+                </div>
+            </div>
+        </div>
+        """
     )
 
     # Dataset Source Selection
@@ -342,20 +634,36 @@ def main():
             st.session_state["rules"] = {}
 
     if file_bytes is None:
-        # Clean Empty State
-        st.divider()
-        st.info("👋 **Welcome to DataSentinel!** Select the Demo dataset above or upload your own CSV file to start auditing.")
-        
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.markdown("#### 1. Ingest & Normalize")
-            st.write("Safely handles UTF-8 BOM, malformed lines, and arbitrary CSV schemas.")
-        with c2:
-            st.markdown("#### 2. Configure Rules")
-            st.write("Set column type checks and numeric boundaries or run unconstrained.")
-        with c3:
-            st.markdown("#### 3. Transparent Audit")
-            st.write("Inspect exact row numbers for duplicates, nulls, and rule violations.")
+        # High-impact Glassmorphic Onboarding Empty State
+        _render_html(
+            """
+            <div class="glass-card" style="margin-top: 16px; margin-bottom: 24px;">
+                <h3 style="margin-top: 0; color: #F8FAFC; display: flex; align-items: center; gap: 8px;">
+                    <span>👋 Welcome to DataSentinel</span>
+                </h3>
+                <p style="color: #94A3B8; font-size: 0.92rem; margin-bottom: 20px;">
+                    Select the <strong>Included Demo (sample.csv)</strong> above or upload your own tabular CSV dataset to instantly inspect data health, infer constraints, and remediate defects.
+                </p>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
+                    <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 20px;">
+                        <div style="font-size: 1.5rem; margin-bottom: 8px;">⚡</div>
+                        <div style="font-weight: 700; color: #38BDF8; font-size: 1.0rem; margin-bottom: 6px;">Zero-Config Auto-Profiling</div>
+                        <div style="font-size: 0.85rem; color: #94A3B8; line-height: 1.55;">Linear-time $O(n)$ inference detects data types and semantic patterns (emails, dates, flags) without regex backtrack risks.</div>
+                    </div>
+                    <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 20px;">
+                        <div style="font-size: 1.5rem; margin-bottom: 8px;">📐</div>
+                        <div style="font-weight: 700; color: #818CF8; font-size: 1.0rem; margin-bottom: 6px;">Transparent 3D Scoring</div>
+                        <div style="font-size: 0.85rem; color: #94A3B8; line-height: 1.55;">Explainable 35/35/30 mathematical weighting across Completeness, Validity, and Uniqueness with dynamic unconstrained normalization.</div>
+                    </div>
+                    <div style="background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 20px;">
+                        <div style="font-size: 1.5rem; margin-bottom: 8px;">🧹</div>
+                        <div style="font-weight: 700; color: #34D399; font-size: 1.0rem; margin-bottom: 6px;">Actionable Remediation</div>
+                        <div style="font-size: 0.85rem; color: #94A3B8; line-height: 1.55;">Instant clean vs. quarantine CSV split with row line tracking, rejection reasons, and automated formula injection protection.</div>
+                    </div>
+                </div>
+            </div>
+            """
+        )
         return
 
     # Extract column names quickly from headers without auditing the full dataset twice
@@ -375,9 +683,10 @@ def main():
 
     st.divider()
 
-    # Top Overview Metrics
+    # Top Overview Metrics (SVG Gauges)
     clean_display = sanitize_markdown_text(display_name)
     st.subheader(f"📊 Dataset Quality Overview: `{clean_display}`")
+
     m1, m2, m3, m4 = st.columns(4)
     with m1:
         render_score_card(
@@ -413,7 +722,7 @@ def main():
             subtitle=f"{report.duplicate_rows_count} duplicate rows",
         )
 
-    # Dataset metadata summary
+    # Dataset metadata summary caption
     safe_col_names = [sanitize_markdown_text(c) for c in report.column_names]
     total_findings_count = report.total_issues_count if report.total_issues_count is not None else len(report.issues)
     st.caption(
@@ -422,28 +731,127 @@ def main():
         f"**Total Findings:** {total_findings_count:,} issue(s)"
     )
 
-    # Transparent Scoring Methodology Expander
-    with st.expander("ℹ️ How is this score calculated? (Transparent Scoring Model)", expanded=False):
-        st.markdown(
-            r"""
-            **Overall Data Quality Formula:**
-            - **When Validity is measured:**
-              $$Score_{overall} = (0.35 \times Completeness) + (0.35 \times Validity) + (0.30 \times Uniqueness)$$
-            - **When Validity is not evaluated ($0$ rules configured):**
-              $$Score_{overall} = \frac{(0.35 \times Completeness) + (0.30 \times Uniqueness)}{0.65}$$
-              *(Dynamically reweighted to $53.85\%$ Completeness and $46.15\%$ Uniqueness).*
-            
-            - **Completeness**: $\frac{\text{Total Cells} - \text{Missing Cells}}{\text{Total Cells}} \times 100$. Blank and whitespace-only cells count as missing.
-            - **Validity**: $\frac{\text{Evaluated Cells} - \text{Invalid Cells}}{\text{Evaluated Cells}} \times 100$. Evaluated on columns with configured rules. When no constrained rules are configured, validity is reported as $\text{N/A}$ without awarding arbitrary baseline points.
-            - **Uniqueness**: $\frac{\text{Total Rows} - \text{Duplicate Rows}}{\text{Total Rows}} \times 100$. The first occurrence of a record is unique; subsequent identical rows increment the duplicate count.
-            - **Empty Datasets**: An empty dataset or header-only file receives $0.0\%$ across all dimensions, with validity reported as $\text{N/A}$.
-            
-            *Note: This is DataSentinel's heuristic quality model designed for clear observability, not an arbitrary industry standard.*
+    # Compute remediation partitioning for pipeline health bar and export
+    remediation = generate_remediation_exports(file_bytes, active_rules, neutralize_formulas=True)
+
+    # VISUAL INSIGHTS STRIP (Health Bar & Glassmorphic Analytics)
+    clean_count = remediation.clean_rows_count
+    quar_count = remediation.quarantined_rows_count
+    total_r = remediation.total_rows
+    if total_r > 0:
+        clean_pct = (clean_count / total_r) * 100.0
+        quar_pct = (quar_count / total_r) * 100.0
+    else:
+        clean_pct = 100.0
+        quar_pct = 0.0
+
+    safe_clean_count = html.escape(f"{clean_count:,}")
+    safe_quar_count = html.escape(f"{quar_count:,}")
+    safe_clean_pct = html.escape(f"{clean_pct:.1f}%")
+    safe_quar_pct = html.escape(f"{quar_pct:.1f}%")
+
+    _render_html(
+        f"""
+        <div class="glass-card" style="margin: 16px 0 20px 0; padding: 20px 24px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                <span style="font-weight: 700; font-size: 0.98rem; color: #F8FAFC;">🚀 Pipeline Ingestion Health</span>
+                <div style="font-size: 0.85rem; display: flex; gap: 18px; font-weight: 600;">
+                    <span style="color: #34D399;">● Clean Ready: <strong>{safe_clean_count}</strong> ({safe_clean_pct})</span>
+                    <span style="color: #F87171;">● Quarantined: <strong>{safe_quar_count}</strong> ({safe_quar_pct})</span>
+                </div>
+            </div>
+            <div style="width: 100%; height: 14px; background: rgba(255, 255, 255, 0.08); border-radius: 9999px; overflow: hidden; display: flex;">
+                <div style="width: {clean_pct:.2f}%; background: linear-gradient(90deg, #10B981, #059669); height: 100%; box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);"></div>
+                <div style="width: {quar_pct:.2f}%; background: linear-gradient(90deg, #EF4444, #DC2626); height: 100%; box-shadow: 0 0 12px rgba(239, 68, 68, 0.4);"></div>
+            </div>
+        </div>
+        """
+    )
+
+    # Side-by-side Sleek Visual Charts inside Glass Cards
+    c_ch1, c_ch2 = st.columns(2)
+    with c_ch1:
+        # Findings by Dimension
+        total_dim_findings = report.missing_values_count + report.invalid_values_count + report.duplicate_rows_count
+        max_dim = max(1, report.missing_values_count, report.invalid_values_count, report.duplicate_rows_count)
+
+        dim_rows = [
+            ("Missing Cells", report.missing_values_count, "#38BDF8"),
+            ("Rule Violations", report.invalid_values_count, "#F59E0B"),
+            ("Duplicate Rows", report.duplicate_rows_count, "#C084FC"),
+        ]
+
+        dim_html = ""
+        for name, count, bar_color in dim_rows:
+            pct_bar = (count / max_dim) * 100.0 if total_dim_findings > 0 else 0.0
+            safe_name = html.escape(name)
+            dim_html += f"""
+                <div style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.83rem; margin-bottom: 4px;">
+                        <span style="color: #CBD5E1; font-weight: 500;">{safe_name}</span>
+                        <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; color: {bar_color};">{count:,}</span>
+                    </div>
+                    <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 9999px; overflow: hidden;">
+                        <div style="width: {pct_bar:.1f}%; height: 100%; background: {bar_color}; border-radius: 9999px;"></div>
+                    </div>
+                </div>
+            """
+
+        _render_html(
+            f"""
+            <div class="glass-card" style="padding: 20px;">
+                <div style="font-weight: 700; font-size: 0.95rem; color: #F8FAFC; margin-bottom: 16px;">⚠️ Findings by Dimension</div>
+                {dim_html}
+            </div>
             """
         )
 
-    # Tabs for detailed inspection
-    tab_findings, tab_columns, tab_export = st.tabs(["🔍 Findings Explorer", "📋 Column Metrics", "📥 Export Report"])
+    with c_ch2:
+        # Column Completeness Breakdown
+        comp_html = ""
+        if report.column_summaries:
+            for col, summary in list(report.column_summaries.items())[:5]:  # Top columns
+                score = summary.completeness_score
+                safe_col = html.escape(str(col))
+                if score >= 90.0:
+                    bar_c = "#10B981"
+                elif score >= 75.0:
+                    bar_c = "#38BDF8"
+                elif score >= 50.0:
+                    bar_c = "#F59E0B"
+                else:
+                    bar_c = "#EF4444"
+
+                comp_html += f"""
+                    <div style="margin-bottom: 10px;">
+                        <div style="display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 4px;">
+                            <span style="color: #CBD5E1; font-weight: 500;">{safe_col}</span>
+                            <span style="font-family: 'JetBrains Mono', monospace; font-weight: 700; color: {bar_c};">{score:0.1f}%</span>
+                        </div>
+                        <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.08); border-radius: 9999px; overflow: hidden;">
+                            <div style="width: {score:.1f}%; height: 100%; background: {bar_c}; border-radius: 9999px;"></div>
+                        </div>
+                    </div>
+                """
+        else:
+            comp_html = '<div style="color: #94A3B8; font-size: 0.85rem;">No columns available to evaluate.</div>'
+
+        _render_html(
+            f"""
+            <div class="glass-card" style="padding: 20px;">
+                <div style="font-weight: 700; font-size: 0.95rem; color: #F8FAFC; margin-bottom: 16px;">📊 Column Completeness (%)</div>
+                {comp_html}
+            </div>
+            """
+        )
+
+    # POLISHED 4-TAB WORKSPACE
+    tab_findings, tab_columns, tab_export, tab_scoring = st.tabs([
+        "🔍 Findings Explorer",
+        "🧠 Column Intelligence & Profiles",
+        "🧹 Quarantine & Pipeline Export",
+        "📐 Scoring Formula & Audit Transparency",
+    ])
 
     # TAB 1: Findings Explorer
     with tab_findings:
@@ -457,7 +865,7 @@ def main():
                     "All aggregate scores and column metrics accurately reflect the complete dataset."
                 )
             st.markdown(f"**Found {len(report.issues)} issue(s) across the dataset:**")
-            
+
             # Interactive filtering controls
             f_col1, f_col2 = st.columns([1, 1])
             with f_col1:
@@ -489,21 +897,26 @@ def main():
                     })
                 st.dataframe(table_rows, use_container_width=True, hide_index=True)
 
-    # TAB 2: Column Metrics
+    # TAB 2: Column Intelligence & Profiles
     with tab_columns:
         if not report.column_summaries:
             st.info("No columns available to display.")
         else:
+            st.markdown("#### 🧠 Semantic Profiling & Quality Metrics")
+            st.caption("Deep inspection of data types, semantic patterns, distinct value counts, and completeness across all columns.")
+
             col_data = []
             for col_name, summary in report.column_summaries.items():
                 prof = dataset_profiles.get(col_name) if dataset_profiles else None
                 inferred_type_str = prof.inferred_type.title() if prof else "—"
-                if prof and prof.semantic_pattern:
-                    inferred_type_str += f" ({prof.semantic_pattern.replace('_', ' ').title()})"
+                semantic_str = prof.semantic_pattern.replace('_', ' ').title() if (prof and prof.semantic_pattern) else "General"
+                confidence_str = f"{prof.confidence:0.1f}%" if prof else "—"
                 distinct_str = str(prof.distinct_count) if prof else "—"
                 col_data.append({
                     "Column Name": neutralize_csv_formula(col_name),
                     "Inferred Type": neutralize_csv_formula(inferred_type_str),
+                    "Semantic Pattern": neutralize_csv_formula(semantic_str),
+                    "Confidence": confidence_str,
                     "Distinct Values": neutralize_csv_formula(distinct_str),
                     "Total Cells": summary.total_cells,
                     "Missing Cells": summary.missing_count,
@@ -513,55 +926,123 @@ def main():
                 })
             st.dataframe(col_data, use_container_width=True, hide_index=True)
 
-    # TAB 3: Export Report
+    # TAB 3: Quarantine & Pipeline Export
     with tab_export:
-        st.markdown("#### Download Sanitized Audit Report")
-        st.write("Export the complete quality evaluation as a JSON document. Local file paths and system details are automatically sanitized.")
-        
-        json_report_str = report_to_json(report, display_name=display_name)
-        download_name = build_download_filename(display_name)
-
-        st.download_button(
-            label="⬇️ Download Quality Report (JSON)",
-            data=json_report_str,
-            file_name=download_name,
-            mime="application/json",
-            type="primary",
-        )
-
-        with st.expander("Preview JSON Export", expanded=False):
-            st.json(json.loads(json_report_str))
-
-        st.divider()
-        st.markdown("#### 🧹 Data Remediation (Clean vs. Quarantine Split)")
+        st.markdown("#### 📥 Pipeline Delivery & Data Remediation")
         st.write(
-            "Partition the dataset into clean records (ready for downstream pipelines) "
-            "and quarantined records (annotated with row numbers and exact rejection reasons). "
-            "Formula-like cells starting with `=`, `+`, `-`, `@` are safely neutralized."
+            "Download partitioned datasets ready for ingestion or review. "
+            "Formula-like cells starting with `=`, `+`, `-`, `@`, `\\t`, `\\r` are automatically neutralized."
         )
 
-        remediation = generate_remediation_exports(file_bytes, active_rules, neutralize_formulas=True)
         clean_base = PureWindowsPath(display_name).stem if display_name else "dataset"
+        json_report_str = report_to_json(report, display_name=display_name)
+        json_download_name = build_download_filename(display_name)
 
-        c_clean, c_quar = st.columns(2)
-        with c_clean:
-            st.metric("Clean Rows", f"{remediation.clean_rows_count:,} / {remediation.total_rows:,}")
+        col_exp1, col_exp2, col_exp3 = st.columns(3)
+        with col_exp1:
+            _render_html(
+                f"""
+                <div class="glass-card" style="text-align: center; height: 100%;">
+                    <div style="font-size: 1.6rem; margin-bottom: 6px;">🟢</div>
+                    <div style="font-weight: 700; color: #34D399; font-size: 1.05rem;">Production-Ready Clean CSV</div>
+                    <div style="font-size: 0.82rem; color: #94A3B8; margin: 6px 0 14px 0;">All missing, invalid, and duplicate rows removed. Safe for pipeline ingestion.</div>
+                    <div style="font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; color: #F8FAFC; margin-bottom: 12px;">{remediation.clean_rows_count:,} / {remediation.total_rows:,} rows</div>
+                </div>
+                """
+            )
             st.download_button(
                 label="⬇️ Download Clean CSV",
                 data=remediation.clean_csv,
                 file_name=f"datasentinel_clean_{clean_base}.csv",
                 mime="text/csv",
                 key="btn_download_clean_csv",
+                use_container_width=True,
+                type="primary",
             )
-        with c_quar:
-            st.metric("Quarantined Rows", f"{remediation.quarantined_rows_count:,} / {remediation.total_rows:,}")
+
+        with col_exp2:
+            _render_html(
+                f"""
+                <div class="glass-card" style="text-align: center; height: 100%;">
+                    <div style="font-size: 1.6rem; margin-bottom: 6px;">🔴</div>
+                    <div style="font-weight: 700; color: #F87171; font-size: 1.05rem;">Quarantined Rows CSV</div>
+                    <div style="font-size: 0.82rem; color: #94A3B8; margin: 6px 0 14px 0;">Contains all rejected rows annotated with line numbers & rejection reasons.</div>
+                    <div style="font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; color: #F8FAFC; margin-bottom: 12px;">{remediation.quarantined_rows_count:,} / {remediation.total_rows:,} rows</div>
+                </div>
+                """
+            )
             st.download_button(
                 label="⬇️ Download Quarantine CSV",
                 data=remediation.quarantine_csv,
                 file_name=f"datasentinel_quarantine_{clean_base}.csv",
                 mime="text/csv",
                 key="btn_download_quarantine_csv",
+                use_container_width=True,
             )
+
+        with col_exp3:
+            _render_html(
+                f"""
+                <div class="glass-card" style="text-align: center; height: 100%;">
+                    <div style="font-size: 1.6rem; margin-bottom: 6px;">📄</div>
+                    <div style="font-weight: 700; color: #38BDF8; font-size: 1.05rem;">Sanitized Quality Report</div>
+                    <div style="font-size: 0.82rem; color: #94A3B8; margin: 6px 0 14px 0;">Complete evaluation in JSON format with confidential system paths stripped.</div>
+                    <div style="font-family: 'JetBrains Mono', monospace; font-size: 1.25rem; font-weight: 700; color: #F8FAFC; margin-bottom: 12px;">{total_findings_count:,} findings</div>
+                </div>
+                """
+            )
+            st.download_button(
+                label="⬇️ Download Report (JSON)",
+                data=json_report_str,
+                file_name=json_download_name,
+                mime="application/json",
+                key="btn_download_json_report",
+                use_container_width=True,
+            )
+
+        with st.expander("Preview Sanitized JSON Report", expanded=False):
+            st.json(json.loads(json_report_str))
+
+        st.divider()
+        st.markdown("#### ⚡ CI/CD Automated Quality Gate")
+        st.write("Enforce this exact quality gate in your automated deployment or ETL pipeline using the DataSentinel CLI:")
+        st.code(
+            f"python main.py {clean_base}.csv --min-score 85.0",
+            language="bash",
+        )
+        st.caption(
+            "• Exits with code `0` if overall score meets or exceeds the required threshold.\n"
+            "• Exits with code `2` if quality gate fails, halting downstream pipelines before bad data reaches production."
+        )
+
+    # TAB 4: Scoring Formula & Audit Transparency
+    with tab_scoring:
+        st.markdown("#### 📐 Transparent Scoring Methodology")
+        st.write(
+            "DataSentinel employs an explainable, heuristic scoring framework designed for clear data observability. "
+            "No unearned points are awarded to unvalidated datasets."
+        )
+
+        st.markdown(
+            r"""
+            **Overall Data Quality Formula:**
+            - **When Validity is measured ($T_{eval} > 0$):**
+              $$Score_{overall} = (0.35 \times Completeness) + (0.35 \times Validity) + (0.30 \times Uniqueness)$$
+            - **When Validity is not evaluated ($0$ constrained rules configured):**
+              $$Score_{overall} = \frac{(0.35 \times Completeness) + (0.30 \times Uniqueness)}{0.65}$$
+              *(Dynamically reweighted to $53.85\%$ Completeness and $46.15\%$ Uniqueness).*
+
+            ---
+
+            **Dimension Definitions:**
+            - **Completeness ($S_c$)**: $\frac{\text{Total Cells} - \text{Missing Cells}}{\text{Total Cells}} \times 100$. Blank and whitespace-only cells count as missing.
+            - **Validity ($S_v$)**: $\frac{\text{Evaluated Cells} - \text{Invalid Cells}}{\text{Evaluated Cells}} \times 100$. Evaluated on columns with configured rules. When no constrained rules are configured, validity is reported as $\text{N/A}$ without awarding arbitrary baseline points.
+            - **Uniqueness ($S_u$)**: $\frac{\text{Total Rows} - \text{Duplicate Rows}}{\text{Total Rows}} \times 100$. The first occurrence of a record is unique; subsequent identical rows increment the duplicate count.
+            - **Empty Datasets**: An empty dataset or header-only file receives $0.0\%$ across all dimensions, with validity reported as $\text{N/A}$.
+
+            *Note: This is DataSentinel's heuristic quality model designed for clear observability, not an arbitrary industry standard.*
+            """
+        )
 
 
 if __name__ == "__main__":
